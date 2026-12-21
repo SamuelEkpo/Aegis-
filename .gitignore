@@ -1,0 +1,50 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*
+*secret*
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / frontend
+node_modules/
+dist/
+build/
+.next/
+.turbo/
+
+# Databases and local data
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+data/
+
+# Android / Windows build outputs
+.gradle/
+app/build/
+target/
+src-tauri/target/
+*.apk
+*.aab
+*.exe
+*.msi
+
+# Caches, logs, temp
+.cache/
+*.log
+tmp/
+temp/
+.DS_Store
+.idea/
+.vscode/
