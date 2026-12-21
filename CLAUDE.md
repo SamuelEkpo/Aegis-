@@ -7,7 +7,7 @@
 - Project: **AEGIS — Autonomous Executive & General Intelligence System**
 - Product: cross-platform AI personal assistant and autonomous agent (Android + Windows, offline + online)
 - Product owner and final decision authority: Samuel Amos Ekpo
-- Implementation: Edith (primary), Claude Code/FCC where Samuel directs
+- Implementation: Claude Code (Samuel's phone FCC terminal) is the implementation engineer; Edith is architecture partner, reviewer and verifier; Samuel is final authority
 - Architecture/independent review input: ChatGPT material Samuel supplies — assess findings against actual code; never claim ChatGPT reviewed code Samuel did not supply
 - Initial development environment: Termux + Ubuntu (proot-distro) on Samsung Galaxy A32 4G, Android 13, One UI 5.1; Edith build environment: Linux
 
