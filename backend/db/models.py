@@ -38,6 +38,8 @@ class User(Base):
         nullable=False,
     )
     refresh_token_hash = Column(String(128), nullable=True)
+    refresh_token_expires_at = Column(DateTime(timezone=True), nullable=True)
+    prev_refresh_token_hash = Column(String(128), nullable=True)  # reuse detection
 
 
 class Device(Base):
@@ -238,3 +240,19 @@ class AuditEvent(Base):
         Index("ix_audit_events_user_id", "user_id"),
         Index("ix_audit_events_created_at", "created_at"),
     )
+
+class ApprovalRequest(Base):
+    """Server-side approval record for risk>=3 tools. Bound to user+tool+args
+    (hash), single-use, expiring. Clients can never self-approve via a flag."""
+    __tablename__ = "approval_requests"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    tool = Column(String(128), nullable=False)
+    arguments = Column(JSON, nullable=False)
+    arguments_hash = Column(String(64), nullable=False)
+    risk_level = Column(Integer, nullable=False)
+    status = Column(String(32), default="pending", nullable=False)  # pending/executed/denied/expired
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    decided_at = Column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (Index("ix_approval_requests_user_status", "user_id", "status"),)

@@ -1,4 +1,5 @@
 import secrets
+from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from pydantic import BaseModel
@@ -9,8 +10,12 @@ from api.schemas import UserCreate, UserLogin, GoogleLogin, Token
 from api.google_auth import verify_google_id_token, GoogleAuthError
 router=APIRouter(tags=["auth"])
 class RefreshIn(BaseModel): refresh_token: str
-def _issue(user, session):
-    refresh=secrets.token_urlsafe(48); user.refresh_token_hash=_hash_refresh_token(refresh); session.add(user); session.commit()
+def _issue(user, session, rotate=False):
+    refresh=secrets.token_urlsafe(48)
+    user.prev_refresh_token_hash = user.refresh_token_hash if rotate else None
+    user.refresh_token_hash=_hash_refresh_token(refresh)
+    user.refresh_token_expires_at=datetime.now(timezone.utc)+timedelta(days=settings.refresh_token_expire_days)
+    session.add(user); session.commit()
     return {"access_token":create_access_token(user.id),"refresh_token":refresh,"token_type":"bearer","expires_in":settings.access_token_expire_minutes*60}
 @router.post("/register", status_code=201, response_model=Token)
 def register(user_in: UserCreate, session: SessionDep):
@@ -25,12 +30,23 @@ def login(user_in: UserLogin, session: SessionDep):
     return _issue(user,session)
 @router.post("/refresh", response_model=Token)
 def refresh(body: RefreshIn, session: SessionDep):
-    user=session.execute(select(User).where(User.refresh_token_hash==_hash_refresh_token(body.refresh_token))).scalar_one_or_none()
-    if not user or not user.is_active: raise HTTPException(401,"Invalid refresh token")
-    return _issue(user,session)
+    h=_hash_refresh_token(body.refresh_token)
+    user=session.execute(select(User).where(User.refresh_token_hash==h)).scalar_one_or_none()
+    if user is None:
+        # Reuse of a rotated-out token = possible theft: revoke the family.
+        reused=session.execute(select(User).where(User.prev_refresh_token_hash==h)).scalar_one_or_none()
+        if reused is not None:
+            reused.refresh_token_hash=None; reused.prev_refresh_token_hash=None; reused.refresh_token_expires_at=None
+            session.add(reused); session.commit()
+        raise HTTPException(401,"Invalid refresh token")
+    exp=user.refresh_token_expires_at
+    if exp is not None and exp.tzinfo is None: exp=exp.replace(tzinfo=timezone.utc)
+    if not user.is_active or exp is None or exp<=datetime.now(timezone.utc):
+        raise HTTPException(401,"Invalid refresh token")
+    return _issue(user,session,rotate=True)
 @router.post("/revoke", status_code=204)
 def revoke(session: SessionDep, current_user: CurrentUserDep):
-    current_user.refresh_token_hash=None; session.add(current_user); session.commit()
+    current_user.refresh_token_hash=None; current_user.prev_refresh_token_hash=None; current_user.refresh_token_expires_at=None; session.add(current_user); session.commit()
 
 @router.post("/google", response_model=Token)
 def google_login(body: GoogleLogin, session: SessionDep):

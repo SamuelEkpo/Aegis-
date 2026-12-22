@@ -73,7 +73,12 @@ async def root():
 
 
 @app.get("/health")
-async def health():
+async def health(session=Depends(get_session)):
+    from sqlalchemy import text
+    try:
+        session.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(503, "database unavailable")
     return {"status": "healthy", "database": "connected"}
 
 def main() -> None:

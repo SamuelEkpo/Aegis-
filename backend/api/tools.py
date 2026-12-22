@@ -1,22 +1,25 @@
 """Allowlisted device tools with approval policy. Server never runs shell/arbitrary FS.
 File tools are confined to AEGIS_AUTHORIZED_ROOT (default ./authorized_files).
 open_application returns a queued device action - honest: server cannot open phone apps."""
-import os, platform, shutil, time
+import hashlib, json, os, platform, shutil, time, uuid
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from core.config import settings
-from db.models import AuditEvent, AgentTask
+from sqlalchemy import select
+from db.models import AuditEvent, AgentTask, ApprovalRequest
 from api.deps import SessionDep, CurrentUserDep
 router=APIRouter(tags=["tools"])
-# risk 0-5; >=3 requires explicit approved=true; 5 blocked (none allowlisted)
+# risk 0-5; >=3 requires a server-side ApprovalRequest (bound user/tool/args,
+# expiring, single-use) approved via /approvals/{id}/approve. No client flag.
 TOOLS={
  "get_system_status":0,"get_device_information":0,"list_authorized_files":1,
  "search_authorized_files":1,"read_project_metadata":1,"create_reminder":2,
  "create_text_document":3,"open_application":4}
 ALLOWED_APPS={"settings","camera","files","browser","calendar","clock","messages","phone"}
 class ToolRequest(BaseModel):
-    tool:str; arguments:dict=Field(default_factory=dict); approved:bool=False
+    tool:str; arguments:dict=Field(default_factory=dict)  # no client-side approval flag
 def _base_root():
     r=Path(settings.authorized_root or os.environ.get("AEGIS_AUTHORIZED_ROOT") or "authorized_files").expanduser().resolve()
     r.mkdir(parents=True,exist_ok=True); return r
@@ -32,13 +35,11 @@ def _audit(session,user,tool,result):
 @router.get("")
 def list_tools(current_user:CurrentUserDep):
     return {"tools":[{"name":k,"risk_level":v,"approval_required":v>=3} for k,v in TOOLS.items()]}
-@router.post("/execute")
-def execute(req:ToolRequest,session:SessionDep,current_user:CurrentUserDep):
-    if req.tool not in TOOLS: raise HTTPException(403,"Tool not allowlisted")
-    risk=TOOLS[req.tool]; a=req.arguments
-    if risk>=3 and not req.approved:
-        _audit(session,current_user,req.tool,"approval_required")
-        return {"status":"approval_required","tool":req.tool,"risk_level":risk,"executed":False}
+def _args_hash(args): return hashlib.sha256(json.dumps(args,sort_keys=True,default=str).encode()).hexdigest()
+def _run_tool(tool,a,session,current_user):
+    risk=TOOLS[tool]
+    class _R: pass
+    req=_R(); req.tool=tool
     try:
         if req.tool=="get_system_status":
             out={"status":"operational","uptime_hint":int(time.time()),"disk_free_mb":shutil.disk_usage(_root(current_user)).free//1048576}
@@ -77,3 +78,55 @@ def execute(req:ToolRequest,session:SessionDep,current_user:CurrentUserDep):
         _audit(session,current_user,req.tool,"blocked"); raise
     _audit(session,current_user,req.tool,"success")
     return {"status":"completed","tool":req.tool,"risk_level":risk,"result":out}
+
+
+@router.post("/execute")
+def execute(req:ToolRequest,session:SessionDep,current_user:CurrentUserDep):
+    if req.tool not in TOOLS: raise HTTPException(403,"Tool not allowlisted")
+    risk=TOOLS[req.tool]
+    if risk>=3:
+        rec=ApprovalRequest(user_id=current_user.id,tool=req.tool,arguments=req.arguments,
+            arguments_hash=_args_hash(req.arguments),risk_level=risk,status="pending",
+            expires_at=datetime.now(timezone.utc)+timedelta(minutes=settings.approval_ttl_minutes))
+        session.add(rec); session.commit(); session.refresh(rec)
+        _audit(session,current_user,req.tool,"approval_required")
+        return {"status":"approval_required","tool":req.tool,"risk_level":risk,"executed":False,
+                "approval_id":str(rec.id),"expires_at":rec.expires_at.isoformat()}
+    return _run_tool(req.tool,req.arguments,session,current_user)
+
+def _get_approval(session,user,approval_id):
+    try: aid=uuid.UUID(str(approval_id))
+    except ValueError: raise HTTPException(404,"Approval not found")
+    rec=session.execute(select(ApprovalRequest).where(
+        ApprovalRequest.id==aid,ApprovalRequest.user_id==user.id)).scalar_one_or_none()
+    if rec is None: raise HTTPException(404,"Approval not found")
+    exp=rec.expires_at
+    if exp.tzinfo is None: exp=exp.replace(tzinfo=timezone.utc)
+    if rec.status=="pending" and exp<=datetime.now(timezone.utc):
+        rec.status="expired"; session.add(rec); session.commit()
+    return rec
+
+@router.get("/approvals")
+def list_approvals(session:SessionDep,current_user:CurrentUserDep):
+    rows=session.execute(select(ApprovalRequest).where(
+        ApprovalRequest.user_id==current_user.id,ApprovalRequest.status=="pending")
+        .order_by(ApprovalRequest.created_at.desc())).scalars().all()
+    return {"approvals":[{"approval_id":str(r.id),"tool":r.tool,"arguments":r.arguments,
+        "risk_level":r.risk_level,"status":r.status,"expires_at":r.expires_at.isoformat()} for r in rows]}
+
+@router.post("/approvals/{approval_id}/approve")
+def approve(approval_id:str,session:SessionDep,current_user:CurrentUserDep):
+    rec=_get_approval(session,current_user,approval_id)
+    if rec.status!="pending": raise HTTPException(409,f"Approval is {rec.status}")
+    if _args_hash(rec.arguments)!=rec.arguments_hash: raise HTTPException(409,"Approval arguments tampered")
+    rec.status="executed"; rec.decided_at=datetime.now(timezone.utc); session.add(rec); session.commit()
+    _audit(session,current_user,rec.tool,"approved")
+    return _run_tool(rec.tool,dict(rec.arguments),session,current_user)
+
+@router.post("/approvals/{approval_id}/deny")
+def deny(approval_id:str,session:SessionDep,current_user:CurrentUserDep):
+    rec=_get_approval(session,current_user,approval_id)
+    if rec.status!="pending": raise HTTPException(409,f"Approval is {rec.status}")
+    rec.status="denied"; rec.decided_at=datetime.now(timezone.utc); session.add(rec); session.commit()
+    _audit(session,current_user,rec.tool,"denied")
+    return {"status":"denied","approval_id":str(rec.id),"executed":False}

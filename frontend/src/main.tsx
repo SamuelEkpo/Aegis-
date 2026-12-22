@@ -68,6 +68,8 @@ function App() {
   const [items, setItems] = useState<any[]>([]);
   const [err, setErr] = useState('');
   const [state, setState] = useState('idle');
+  const [reply, setReply] = useState('');
+  const [approvals, setApprovals] = useState<any[]>([]);
   const online = useOnline();
   const googleBtn = useRef<HTMLDivElement>(null);
 
@@ -102,7 +104,9 @@ function App() {
 
   async function send() {
     setState('thinking');
-    try { await api.chat(msg); setMsg(''); setState('success'); load(); }
+    try { const r = await api.chat(msg); setMsg(''); setState('success');
+      setReply(r.assistant_message ?? 'Saved. No model provider is configured yet, so AEGIS could not generate a reply.');
+      load(); }
     catch (e: any) { setErr(e.message); setState('error'); }
   }
 
@@ -128,14 +132,22 @@ function App() {
         <div><h1>AEGIS</h1><small>{state} · {online ? 'online' : 'offline'}</small></div>
         <button className="ghost" onClick={async () => { await api.revoke().catch(() => {}); sessionStorage.removeItem('aegis_token'); localStorage.removeItem('aegis_token'); setAuthed(false); }}>Logout</button>
       </header>
-      {tab === 'home' && <section><h2>How can I help?</h2><textarea value={msg} onChange={(e) => { setMsg(e.target.value); setState('listening'); }} placeholder="Ask AEGIS…" /><button onClick={send}>Send</button></section>}
+      {tab === 'home' && <section><h2>How can I help?</h2><textarea value={msg} onChange={(e) => { setMsg(e.target.value); setState('listening'); }} placeholder="Ask AEGIS…" /><button onClick={send}>Send</button>{reply && <article className="reply" aria-live="polite">{reply}</article>}</section>}
+      {tab === 'approvals' && <section><h2>Pending approvals</h2>
+        <button className="ghost" onClick={async () => { try { setApprovals((await api.approvals()).approvals); } catch (e: any) { setErr(e.message); } }}>Refresh</button>
+        {approvals.length === 0 && <p className="hint">No pending approvals. High-risk tool requests appear here for your decision.</p>}
+        {approvals.map((a) => <article key={a.approval_id}><strong>{a.tool}</strong> · risk {a.risk_level}<br />
+          <code>{JSON.stringify(a.arguments)}</code><br /><small>Expires {a.expires_at}</small><br />
+          <button onClick={async () => { try { await api.approve(a.approval_id); setApprovals(approvals.filter((x) => x.approval_id !== a.approval_id)); } catch (e: any) { setErr(e.message); } }}>Approve &amp; execute</button>
+          <button className="ghost" onClick={async () => { try { await api.deny(a.approval_id); setApprovals(approvals.filter((x) => x.approval_id !== a.approval_id)); } catch (e: any) { setErr(e.message); } }}>Deny</button></article>)}
+      </section>}
       {tab === 'chat' && <section><h2>Conversations</h2>{items.map((i) => <article key={i.id}>{i.title || 'Conversation'} · {i.message_count} messages</article>)}</section>}
       {tab === 'tasks' && <section><h2>Tasks</h2><button onClick={async () => { await api.createTask('New task', 'Created from AEGIS frontend'); load(); }}>Create task</button>{items.map((i) => <article key={i.id}>{i.title} — {i.status} · risk {i.risk_level}</article>)}</section>}
       {tab === 'devices' && <section><h2>Devices</h2><button onClick={async () => { await api.registerDevice(); load(); }}>Register this device</button>{items.map((i) => <article key={i.id}>{i.device_name} — {i.device_status}</article>)}</section>}
       {err && <p className="err">{err}</p>}
       <InstallButton />
       <ApiSettings onError={setErr} />
-      <nav>{['home', 'chat', 'tasks', 'devices'].map((t) => <button key={t} className={tab === t ? 'active' : 'ghost'} onClick={() => setTab(t)}>{t}</button>)}</nav>
+      <nav>{['home', 'chat', 'tasks', 'devices', 'approvals'].map((t) => <button key={t} className={tab === t ? 'active' : 'ghost'} onClick={() => setTab(t)}>{t}</button>)}</nav>
     </main>
   );
 }

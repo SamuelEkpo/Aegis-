@@ -58,3 +58,11 @@ test('audit: token in sessionStorage only, security headers, no dead code', () =
   assert.ok(!fs.existsSync(new URL('./App.tsx', import.meta.url)));
   assert.ok(!fs.existsSync(new URL('./providers', import.meta.url)));
 });
+
+test('audit2: approval UI, chat reply rendered, no client approved flag', () => {
+  const main = read('./main.tsx'), api = read('./api.ts');
+  assert.ok(main.includes('Pending approvals') && main.includes('Approve &amp; execute'));
+  assert.ok(main.includes('r.assistant_message'));
+  assert.ok(!api.includes('approved'));
+  assert.ok(api.includes('/approvals/'));
+});

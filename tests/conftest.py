@@ -1,6 +1,6 @@
 import os
 os.environ.setdefault("DATABASE_URL","sqlite:///:memory:")
-os.environ.setdefault("JWT_SECRET","test-secret-12345")
+os.environ.setdefault("JWT_SECRET","test-secret-12345-12345-12345-12345")
 os.environ.setdefault("AUTH_RATE_LIMIT_PER_MINUTE","1000")
 os.environ.setdefault("RATE_LIMIT_PER_MINUTE","10000")
 import pytest

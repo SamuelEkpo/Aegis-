@@ -1,7 +1,7 @@
 # Core configuration for AEGIS backend
 import os
 from pathlib import Path
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     auth_rate_limit_per_minute: int = 20
     trust_proxy_headers: bool = False
     google_client_id: str = ""  # GOOGLE_CLIENT_ID (web client ID; Android uses it as serverClientId)
+    approval_ttl_minutes: int = 10
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _jwt_secret_min_length(cls, v: str) -> str:
+        if len(v or "") < 32:
+            raise ValueError("JWT_SECRET must be at least 32 characters")
+        return v
 
     # Derived
     @property

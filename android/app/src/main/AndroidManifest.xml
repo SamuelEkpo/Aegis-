@@ -14,7 +14,7 @@
             <intent-filter><action android:name="android.service.voice.VoiceInteractionService" /></intent-filter>
         </service>
         <service android:name=".assistant.AegisVoiceInteractionSessionService" android:exported="true" android:permission="android.permission.BIND_VOICE_INTERACTION" />
-        <service android:name=".assistant.AegisRecognitionService" android:exported="true" android:label="AEGIS">
+        <service android:name=".assistant.AegisRecognitionService" android:exported="true" android:label="AEGIS" android:permission="android.permission.BIND_SPEECH_RECOGNITION_SERVICE">
             <intent-filter><action android:name="android.speech.RecognitionService" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
             <meta-data android:name="android.speech" android:resource="@xml/recognition_service" />
         </service>

@@ -58,7 +58,10 @@ export const api = {
   devices: () => req<any[]>('/api/v1/devices/'),
   registerDevice: () => req<any>('/api/v1/devices/register', { method: 'POST', body: JSON.stringify({ device_name: navigator.userAgent.slice(0, 60), device_type: 'web', platform: 'web' }) }),
   tools: () => req<any>('/api/v1/tools'),
-  executeTool: (tool: string, args: any = {}, approved = false) => req<any>('/api/v1/tools/execute', { method: 'POST', body: JSON.stringify({ tool, arguments: args, approved }) }),
+  executeTool: (tool: string, args: any = {}) => req<any>('/api/v1/tools/execute', { method: 'POST', body: JSON.stringify({ tool, arguments: args }) }),
+  approvals: () => req<any>('/api/v1/tools/approvals'),
+  approve: (id: string) => req<any>(`/api/v1/tools/approvals/${id}/approve`, { method: 'POST' }),
+  deny: (id: string) => req<any>(`/api/v1/tools/approvals/${id}/deny`, { method: 'POST' }),
   voiceStatus: () => req<any>('/api/v1/voice/status'),
   health: () => req<any>('/health'),
 };
