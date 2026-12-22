@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import dev.sterling.aegis.voice.AndroidStt
+import dev.sterling.aegis.voice.AndroidTts
+import androidx.compose.ui.platform.LocalContext
 
 private val Navy = Color(0xFF050914); private val Cyan = Color(0xFF22D3EE); private val Violet = Color(0xFF8B5CF6)
 
@@ -27,12 +30,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("aegis", Context.MODE_PRIVATE)
+        val secure = SecureTokenStore(this)
+        prefs.edit().remove("token").apply() // migrate: drop any plaintext token
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Navy, primary = Cyan)) {
                 AegisApp(prefs.getString("api_base", BuildConfig.API_BASE) ?: BuildConfig.API_BASE,
-                    prefs.getString("token", null),
-                    onSave = { base, token -> prefs.edit().putString("api_base", base)
-                        .apply { if (token == null) remove("token") else putString("token", token) }.apply() })
+                    secure.load(),
+                    onSave = { base, token -> prefs.edit().putString("api_base", base).apply(); secure.save(token) })
             }
         }
     }
@@ -60,6 +64,8 @@ fun AegisApp(initialBase: String, initialToken: String?, onSave: (String, String
     var busy by remember { mutableStateOf(false) }; var error by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    val stt = remember { AndroidStt(ctx) }; val tts = remember { AndroidTts(ctx) }
     val api = remember(base, token) { ApiClient(base) { token } }
     fun run(block: suspend () -> Unit) { scope.launch { busy = true; error = false
         try { block() } catch (e: Exception) { error = true; log = log + "Error: ${e.message}" }; busy = false } }
@@ -72,7 +78,7 @@ fun AegisApp(initialBase: String, initialToken: String?, onSave: (String, String
         Orb(orbStateFor(token != null, busy, listening, error, online = true))
         Text(if (listening) "Listening… (manual activation)" else "Tap Activate — no wake word yet", color = Color.LightGray)
         // Manual activation only in this shell; wake word is a later, opt-in stage.
-        Button(onClick = { listening = !listening }) { Text(if (listening) "Stop" else "Activate AEGIS") }
+        Button(onClick = { if (listening) { stt.stop(); listening = false } else { listening = stt.listen({ spoken -> listening = false; input = spoken }, { err -> listening = false; log = log + "Voice: $err" }) } }) { Text(if (listening) "Stop" else "Activate AEGIS") }
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(base, { base = it; onSave(it, token) }, label = { Text("Backend API base URL") }, modifier = Modifier.fillMaxWidth())
         if (token == null) {
@@ -89,7 +95,7 @@ fun AegisApp(initialBase: String, initialToken: String?, onSave: (String, String
             OutlinedTextField(input, { input = it }, label = { Text("Ask AEGIS") }, modifier = Modifier.fillMaxWidth())
             Row {
                 Button(enabled = !busy && input.isNotBlank(), onClick = { val msg = input; input = ""; log = log + "You: $msg"
-                    run { val r = api.chat(msg); log = log + "AEGIS: ${r.assistantMessage ?: "(stored — no provider configured on backend)"}" } }) { Text("Send") }
+                    run { val r = api.chat(msg); val reply = r.assistantMessage ?: "(stored — no provider configured on backend)"; log = log + "AEGIS: $reply"; r.assistantMessage?.let { tts.speak(it) } } }) { Text("Send") }
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(onClick = { run { api.revoke(); token = null; onSave(base, null) } }) { Text("Sign out") }
             }

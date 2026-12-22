@@ -2,6 +2,7 @@
 import os
 from fastapi import FastAPI, HTTPException, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
+from core.ratelimit import RateLimitMiddleware
 from fastapi.security import OAuth2PasswordBearer
 from typing import Generator
 
@@ -38,6 +39,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.add_middleware(RateLimitMiddleware)
 # Include routers with versioned prefixes
 app.include_router(auth_router, prefix="/api/v1/auth", tags=["auth"])
 app.include_router(devices_router, prefix="/api/v1/devices", tags=["devices"])

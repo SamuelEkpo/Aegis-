@@ -18,6 +18,6 @@ def test_tools_allowlist_and_approval(client,regular_user_token,tmp_path,monkeyp
     assert client.post("/api/v1/tools/execute",json={"tool":"get_system_status"}).status_code==401
 def test_voice_honest_stub(client,regular_user_token):
     r=client.get("/api/v1/voice/status",headers=hdr(regular_user_token)); d=r.json()
-    assert d["manual_activation"] and not d["wake_word"]["implemented"] and not d["offline_stt"]["implemented"]
+    assert d["manual_activation"] and not d["wake_word"]["implemented"] and d["offline_stt"]["implemented"] and d["tts"]["implemented"]
 def test_security_headers(client):
     r=client.get("/health"); assert r.headers["x-content-type-options"]=="nosniff"

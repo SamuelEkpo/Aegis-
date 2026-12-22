@@ -50,7 +50,10 @@ class Settings(BaseSettings):
     enable_device_pairing: bool = False
     log_level: str = "INFO"
     cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
-    authorized_root: str = ""  # AEGIS_AUTHORIZED_ROOT; empty = ./authorized_files
+    authorized_root: str = ""
+    rate_limit_per_minute: int = 120
+    auth_rate_limit_per_minute: int = 20
+    trust_proxy_headers: bool = False  # AEGIS_AUTHORIZED_ROOT; empty = ./authorized_files
 
     # Derived
     @property

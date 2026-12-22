@@ -10,6 +10,7 @@ data class ChatReply(val assistantMessage: String?, val provider: String?, val m
 
 /** Real backend client. Endpoints match backend/app/main.py prefixes. No mocks. */
 class ApiClient(private val baseUrl: String, private val token: () -> String?) {
+    init { val u = URL(baseUrl); require(u.protocol == "https" || u.host in setOf("10.0.2.2","127.0.0.1","localhost")) { "Backend must use HTTPS (cleartext dev loopback only)" } }
     private suspend fun post(path: String, body: JSONObject, auth: Boolean = true): JSONObject =
         withContext(Dispatchers.IO) {
             val conn = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
