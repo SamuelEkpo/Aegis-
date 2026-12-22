@@ -9,8 +9,15 @@ data class Token(val accessToken: String, val refreshToken: String)
 data class ChatReply(val assistantMessage: String?, val provider: String?, val model: String?)
 
 /** Real backend client. Endpoints match backend/app/main.py prefixes. No mocks. */
+/** Pure validation, unit-tested. Never throw during composition/startup:
+ *  a half-typed or corrupt saved base URL must not crash-loop the app. */
+fun validBaseUrl(baseUrl: String): Boolean = try {
+    val u = URL(baseUrl.trim())
+    (u.protocol == "https" || (u.protocol == "http" && u.host in setOf("10.0.2.2","127.0.0.1","localhost"))) && u.host.isNotBlank()
+} catch (e: Exception) { false }
+
 class ApiClient(private val baseUrl: String, private val token: () -> String?) {
-    init { val u = URL(baseUrl); require(u.protocol == "https" || u.host in setOf("10.0.2.2","127.0.0.1","localhost")) { "Backend must use HTTPS (cleartext dev loopback only)" } }
+    init { require(validBaseUrl(baseUrl)) { "Backend must use HTTPS (cleartext dev loopback only)" } }
     private suspend fun post(path: String, body: JSONObject, auth: Boolean = true): JSONObject =
         withContext(Dispatchers.IO) {
             val conn = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {

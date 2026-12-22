@@ -36,11 +36,16 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("aegis", Context.MODE_PRIVATE)
         val secure = SecureTokenStore(this)
         prefs.edit().remove("token").apply() // migrate: drop any plaintext token
+        // Crash-loop guard: a half-typed/corrupt saved base URL falls back to default.
+        val savedBase = prefs.getString("api_base", null)
+        val initialBase = if (savedBase != null && validBaseUrl(savedBase)) savedBase else BuildConfig.API_BASE
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Navy, primary = Cyan)) {
-                AegisApp(prefs.getString("api_base", BuildConfig.API_BASE) ?: BuildConfig.API_BASE,
+                AegisApp(initialBase,
                     runCatching { secure.load() }.getOrNull(),
-                    onSave = { base, token -> prefs.edit().putString("api_base", base).apply(); secure.save(token) })
+                    onSave = { base, token ->
+                        if (validBaseUrl(base)) prefs.edit().putString("api_base", base.trim()).apply()
+                        runCatching { secure.save(token) } })
             }
         }
     }
@@ -68,8 +73,12 @@ fun AegisApp(initialBase: String, initialToken: String?, onSave: (String, String
     var listening by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
-    val stt = remember { runCatching { AndroidStt(ctx) }.getOrNull() }; val tts = remember { runCatching { AndroidTts(ctx) }.getOrNull() }
-    val api = remember(base, token) { ApiClient(base) { token } }
+    // Voice engines are created lazily on first use, never at startup/composition
+    // (TextToSpeech binds a system service and can destabilise launch on some OEMs).
+    var stt by remember { mutableStateOf<AndroidStt?>(null) }
+    var tts by remember { mutableStateOf<AndroidTts?>(null) }
+    // ApiClient only for a valid base; half-typed field text must not throw here.
+    val api = remember(base, token) { if (validBaseUrl(base)) ApiClient(base.trim()) { token } else null }
     fun run(block: suspend () -> Unit) { scope.launch { busy = true; error = false
         try { block() } catch (e: Throwable) { error = true; log = log + "Error: ${e.message}" }; busy = false } }
 
@@ -81,9 +90,10 @@ fun AegisApp(initialBase: String, initialToken: String?, onSave: (String, String
         Orb(orbStateFor(token != null, busy, listening, error, online = true))
         Text(if (listening) "Listening… (manual activation)" else "Tap Activate — no wake word yet", color = Color.LightGray)
         // Manual activation only in this shell; wake word is a later, opt-in stage.
-        Button(onClick = { if (listening) { stt?.stop(); listening = false } else if (stt == null) { log = log + "Voice: unavailable on this device" } else { listening = stt.listen({ spoken -> listening = false; input = spoken }, { err -> listening = false; log = log + "Voice: $err" }) } }) { Text(if (listening) "Stop" else "Activate AEGIS") }
+        Button(onClick = { if (listening) { stt?.stop(); listening = false } else { val engine = stt ?: runCatching { AndroidStt(ctx) }.getOrNull().also { stt = it }; if (engine == null) log = log + "Voice: unavailable on this device" else listening = runCatching { engine.listen({ spoken -> listening = false; input = spoken }, { err -> listening = false; log = log + "Voice: $err" }) }.getOrDefault(false) } }) { Text(if (listening) "Stop" else "Activate AEGIS") }
         Spacer(Modifier.height(16.dp))
-        OutlinedTextField(base, { base = it; onSave(it, token) }, label = { Text("Backend API base URL") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(base, { base = it; if (validBaseUrl(it)) onSave(it, token) }, label = { Text("Backend API base URL") }, modifier = Modifier.fillMaxWidth())
+        if (!validBaseUrl(base)) Text("Enter a valid backend URL (https, or http://127.0.0.1:8000 for Termux).", color = Color.LightGray)
         if (token == null) {
             // Single Google sign-in (Credential Manager). GOOGLE_CLIENT_ID is the
             // web OAuth client ID, used as serverClientId; backend verifies the ID token.
@@ -96,7 +106,7 @@ fun AegisApp(initialBase: String, initialToken: String?, onSave: (String, String
                 val result = CredentialManager.create(ctx).getCredential(
                     ctx as Activity, GetCredentialRequest(listOf(option)))
                 val idToken = GoogleIdTokenCredential.createFrom(result.credential.data).idToken
-                val t = api.google(idToken); token = t.accessToken; onSave(base, token); log = log + "Signed in with Google."
+                val client = api ?: throw IllegalStateException("Enter a valid backend API base URL first"); val t = client.google(idToken); token = t.accessToken; onSave(base, token); log = log + "Signed in with Google."
             } }) { Text("Continue with Google") }
             if (BuildConfig.GOOGLE_CLIENT_ID.isBlank()) Text("Google sign-in not configured yet.", color = Color.LightGray)
             log.forEach { Text(it, color = Color.White, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) }
@@ -105,9 +115,9 @@ fun AegisApp(initialBase: String, initialToken: String?, onSave: (String, String
             OutlinedTextField(input, { input = it }, label = { Text("Ask AEGIS") }, modifier = Modifier.fillMaxWidth())
             Row {
                 Button(enabled = !busy && input.isNotBlank(), onClick = { val msg = input; input = ""; log = log + "You: $msg"
-                    run { val r = api.chat(msg); val reply = r.assistantMessage ?: "(stored — no provider configured on backend)"; log = log + "AEGIS: $reply"; r.assistantMessage?.let { tts?.speak(it) } } }) { Text("Send") }
+                    run { val client = api ?: throw IllegalStateException("Enter a valid backend API base URL first"); val r = client.chat(msg); val reply = r.assistantMessage ?: "(stored — no provider configured on backend)"; log = log + "AEGIS: $reply"; r.assistantMessage?.let { reply -> val engine = tts ?: runCatching { AndroidTts(ctx) }.getOrNull().also { tts = it }; runCatching { engine?.speak(reply) } } } }) { Text("Send") }
                 Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = { run { api.revoke(); token = null; onSave(base, null) } }) { Text("Sign out") }
+                OutlinedButton(onClick = { run { api?.revoke(); token = null; onSave(base, null) } }) { Text("Sign out") }
             }
         }
         if (busy) CircularProgressIndicator(color = Cyan)
