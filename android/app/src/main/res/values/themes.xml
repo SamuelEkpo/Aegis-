@@ -4,7 +4,5 @@
     <item name="android:windowBackground">@drawable/splash</item>
     <item name="android:statusBarColor">#050914</item>
     <item name="android:navigationBarColor">#050914</item>
-    <item name="android:windowSplashScreenBackground">#050914</item>
-    <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
   </style>
 </resources>
