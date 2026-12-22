@@ -55,6 +55,9 @@ class ConversationPublic(BaseModel):
     created_at: datetime
     updated_at: datetime
     message_count: int = 0
+    assistant_message: Optional[str] = None
+    provider: Optional[str] = None
+    model: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -161,7 +164,8 @@ class DevicePublic(BaseModel):
 class ProviderHealth(BaseModel):
     provider: str
     model: str
-    status: str  # "healthy", "unavailable", "error"
+    status: str  # "configured" | "unconfigured" (no live probe)
+    configured: bool = False
     latency_ms: Optional[int] = None
 
 

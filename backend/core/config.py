@@ -33,8 +33,12 @@ class Settings(BaseSettings):
     # Provider API keys (from environment only, never committed)
     nvidia_nim_api_key: str = ""  # Set via env
     nvidia_nim_model: str = "z-ai/glm-5.3-flash"
+    nvidia_nim_base_url: str = "https://integrate.api.nvidia.com/v1"
     gemini_api_key: str = ""  # Set via env
-    gemini_model: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    default_model_provider: str = "nvidia_nim"
+    provider_timeout_seconds: float = 30.0
 
     # Later providers (optional, also from env)
     openai_api_key: str = ""
