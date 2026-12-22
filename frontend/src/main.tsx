@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';import{createRoot}from'react-dom/client';import{api}from'./api';import'./style.css';
 declare global{interface Window{google?:any}}
-const GOOGLE_CLIENT_ID=import.meta.env.VITE_GOOGLE_CLIENT_ID??'';
+const GOOGLE_CLIENT_ID=import.meta.env.VITE_GOOGLE_CLIENT_ID||'197397806274-kkoenbjd8cjr8ds8h394n4ilqg1f962e.apps.googleusercontent.com';
 function App(){const[authed,setAuthed]=useState(!!localStorage.getItem('aegis_token'));const[tab,setTab]=useState('home');const[msg,setMsg]=useState('');const[items,setItems]=useState<any[]>([]);const[err,setErr]=useState('');const[state,setState]=useState('idle');const googleBtn=useRef<HTMLDivElement>(null);
 async function onGoogleCredential(credential:string){try{const t=await api.google(credential);localStorage.setItem('aegis_token',t.access_token);setAuthed(true)}catch(e:any){setErr(e.message)}}
 useEffect(()=>{if(authed||!GOOGLE_CLIENT_ID)return;const render=()=>{window.google?.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:(r:any)=>onGoogleCredential(r.credential)});if(googleBtn.current)window.google?.accounts.id.renderButton(googleBtn.current,{theme:'filled_blue',size:'large',text:'continue_with',width:320})};

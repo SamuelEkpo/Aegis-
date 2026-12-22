@@ -32,3 +32,5 @@ Toolchain installed in VM (JDK17, Gradle 8.9, SDK platform35/build-tools35 via d
 
 
 Google sign-in: single Continue with Google button (Credential Manager). Set `aegis.googleClientId` in `android/local.properties` to the web OAuth client ID; backend env `GOOGLE_CLIENT_ID` must be the same. No client ID = button reports not configured (no fake auth).
+
+Activated 22 Dec 2026: default web client ID `197397806274-kkoenbjd8cjr8ds8h394n4ilqg1f962e.apps.googleusercontent.com` is baked as build fallback (public ID, not secret), so CI APKs have Google sign-in configured. Backend must set env `GOOGLE_CLIENT_ID=197397806274-kkoenbjd8cjr8ds8h394n4ilqg1f962e.apps.googleusercontent.com` (same value) and be reachable from phone; Android OAuth client package `dev.sterling.aegis` + signing SHA-1 must exist in Google Cloud. Override via `aegis.googleClientId` local.properties or `GOOGLE_CLIENT_ID` build env.

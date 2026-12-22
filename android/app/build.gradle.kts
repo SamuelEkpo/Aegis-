@@ -2,7 +2,7 @@ import java.util.Properties
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 val local = Properties().apply { val f = rootProject.file("local.properties"); if (f.exists()) f.inputStream().use { load(it) } }
 val apiBase = (local.getProperty("aegis.apiBase") ?: "http://10.0.2.2:8000").trimEnd('/')
-val googleClientId = local.getProperty("aegis.googleClientId") ?: System.getenv("GOOGLE_CLIENT_ID") ?: ""
+val googleClientId = local.getProperty("aegis.googleClientId") ?: System.getenv("GOOGLE_CLIENT_ID") ?: "197397806274-kkoenbjd8cjr8ds8h394n4ilqg1f962e.apps.googleusercontent.com" // public web OAuth client ID (not a secret); override via local.properties/env
 android {
     namespace = "dev.sterling.aegis"; compileSdk = 35
     defaultConfig {
