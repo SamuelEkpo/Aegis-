@@ -1,7 +1,7 @@
 # API schemas for AEGIS backend
 from typing import Optional, List, Literal
 from datetime import datetime, timezone
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic.config import ConfigDict
 
 
@@ -12,7 +12,8 @@ class UserCreate(BaseModel):
     password: str = Field(..., min_length=8, description="Password, min 8 chars")
     display_name: Optional[str] = Field(None, max_length=128, description="Display name")
 
-    @validator("email")
+    @field_validator("email")
+    @classmethod
     def validate_email(cls, v):
         if "@" not in v:
             raise ValueError("Valid email required")
@@ -59,8 +60,17 @@ class ConversationPublic(BaseModel):
 
 
 class MessageCreate(BaseModel):
-    role: str = Field(..., description="Role: user, assistant, system")
-    content: str = Field(..., description="Message content")
+    role: str = "user"
+    content: Optional[str] = None
+    message: Optional[str] = None
+    conversation_id: Optional[str] = None
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    @model_validator(mode="after")
+    def _content(self):
+        if not self.content: self.content=self.message
+        if not self.content: raise ValueError("content required")
+        return self
 
 
 class MessagePublic(BaseModel):
@@ -161,3 +171,8 @@ class UsageStats(BaseModel):
     requests_this_session: int = 0
     tokens_used: int = 0
     cost_estimate: float = 0.0
+class DeviceCreate(BaseModel):
+    device_name: str
+    device_type: str="android"
+    platform: str="android"
+    platform_version: Optional[str]=None

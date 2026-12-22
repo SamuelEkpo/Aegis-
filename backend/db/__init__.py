@@ -2,6 +2,7 @@
 import os
 from typing import Generator
 from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import Session, sessionmaker
 
 from .base import Base
@@ -14,15 +15,12 @@ database_url = os.getenv(
     "sqlite:///./aegis_dev.db",
 )
 
-engine = create_engine(
-    database_url,
-    connect_args={"check_same_thread": False}
-    if "sqlite" in database_url
-    else {},
-    pool_pre_ping=True,
-    pool_size=5,
-    max_overflow=10,
-)
+if database_url in ("sqlite://", "sqlite:///:memory:"):
+    engine = create_engine(database_url, connect_args={"check_same_thread": False}, poolclass=StaticPool)
+elif database_url.startswith("sqlite"):
+    engine = create_engine(database_url, connect_args={"check_same_thread": False})
+else:
+    engine = create_engine(database_url, pool_pre_ping=True, pool_size=5, max_overflow=10)
 
 
 def get_session() -> Generator[Session, None, None]:

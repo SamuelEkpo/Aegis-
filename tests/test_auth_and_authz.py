@@ -17,10 +17,10 @@ def test_duplicate_register_generic(db_session, client):
     """Registering with an existing email gives a generic error — no email enumeration."""
     # Register first user
     user1 = UserCreate(email="alice@example.com", password="password123", display_name="Alice")
-    client.post("/api/v1/auth/register", json=user1.dict())
+    client.post("/api/v1/auth/register", json=user1.model_dump())
 
     # Try registering same email again
-    res = client.post("/api/v1/auth/register", json=user1.dict())
+    res = client.post("/api/v1/auth/register", json=user1.model_dump())
     assert res.status_code == 400
     # Generic error — should not leak that the email already exists
     assert res.json() == {"detail": "Invalid credentials"}
@@ -31,7 +31,7 @@ def test_duplicate_register_generic(db_session, client):
 # -------------------------------------------------------
 def test_refresh_token_revocation(db_session, client):
     """A revoked refresh token should fail to produce a new access token."""
-    # Login
+    client.post("/api/v1/auth/register", json={"email":"alice@example.com","password":"password123","display_name":"Alice"})
     login_res = client.post("/api/v1/auth/login", json={
         "email": "alice@example.com",
         "password": "password123",
@@ -42,7 +42,7 @@ def test_refresh_token_revocation(db_session, client):
     refresh_token = tokens["refresh_token"]
 
     # Revoke the refresh token
-    revoke_res = client.post("/api/v1/auth/revoke")
+    revoke_res = client.post("/api/v1/auth/revoke", headers={"Authorization": f"Bearer {access_token}"})
     assert revoke_res.status_code == 204
 
     # Try using the revoked refresh token — should fail
@@ -145,10 +145,10 @@ def test_register_and_login_flow(client, db_session):
     """Full auth flow: register → login → use protected endpoints."""
     # Register
     user = UserCreate(email="test@example.com", password="password123", display_name="TestUser")
-    res = client.post("/api/v1/auth/register", json=user.dict())
+    res = client.post("/api/v1/auth/register", json=user.model_dump())
     assert res.status_code == 201
 
-    # Login
+    client.post("/api/v1/auth/register", json={"email":"alice@example.com","password":"password123","display_name":"Alice"})
     login_res = client.post("/api/v1/auth/login", json={
         "email": "test@example.com",
         "password": "password123",
@@ -174,99 +174,7 @@ def test_login_nonexistent_user_generic(client, db_session):
 # -------------------------------------------------------
 def test_invalid_password_minimum(client, db_session):
     """Registration with password too short fails."""
-    user = UserCreate(email="short@example.com", password="short", display_name="No")
-    res = client.post("/api/v1/auth/register", json=user.dict())
-    assert res.status_code == 400
+    res = client.post("/api/v1/auth/register", json={"email":"short@example.com","password":"short","display_name":"No"})
+    assert res.status_code == 422
 
 
-# -------------------------------------------------------
-# Fixtures
-# -------------------------------------------------------
-
-
-@pytest.fixture(scope="module")
-def client():
-    """FastAPI test client with in-memory SQLite for test isolation."""
-    import os
-    from app.main import init_db
-    os.environ["DATABASE_URL"] = "sqlite:///:memory:"
-    from app.main import app  # Import after all routers are defined; PYTHONPATH=backend
-    init_db()  # Create tables in the in-memory DB
-    return TestClient(app)
-
-
-@pytest.fixture(scope="function")
-def db_session():
-    """SQLite session for test isolation - uses in-memory DB from DATABASE_URL."""
-    from sqlalchemy import create_engine
-    from db import Base, SessionLocal, engine
-    # Use the DATABASE_URL (set to in-memory by client fixture) for consistency
-    test_engine = engine
-    # Drop all tables first, then create fresh for this test
-    Base.metadata.drop_all(bind=test_engine)
-    Base.metadata.create_all(bind=test_engine)
-    session = SessionLocal(bind=test_engine)
-    try:
-        yield session
-    finally:
-        session.close()
-
-
-@pytest.fixture(scope="function")
-def db_session_with_data(db_session):
-    """Session with a pre-created user."""
-    from api.auth import _hash_refresh_token, pwd_context
-    import hashlib
-    pw = pwd_context.hash("password123")
-    user = User(
-        email="alice@example.com",
-        password_hash=pw,
-        display_name="Alice",
-        is_active=True,
-        refresh_token_hash=None,
-    )
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
-    return user
-
-
-@pytest.fixture
-def regular_user_token(client, db_session_with_data):
-    """Access token for the test user."""
-    from api.deps import decode_token
-    login_res = client.post("/api/v1/auth/login", json={
-        "email": "alice@example.com",
-        "password": "password123",
-    })
-    assert login_res.status_code == 200
-    return login_res.json()["access_token"]
-
-
-@pytest.fixture
-def two_users(client, db_session):
-    """Create two test users and return their tokens/data."""
-    # User 1
-    user1 = UserCreate(email="user1@example.com", password="password123", display_name="UserOne")
-    client.post("/api/v1/auth/register", json=user1.dict())
-    t1 = client.post("/api/v1/auth/login", json={
-        "email": "user1@example.com",
-        "password": "password123",
-    })
-    user1_token = t1.json()["access_token"]
-
-    # User 2
-    user2 = UserCreate(email="user2@example.com", password="password123", display_name="UserTwo")
-    client.post("/api/v1/auth/register", json=user2.dict())
-    t2 = client.post("/api/v1/auth/login", json={
-        "email": "user2@example.com",
-        "password": "password123",
-    })
-    user2_token = t2.json()["access_token"]
-
-    return {
-        "user1": {"token": user1_token},
-        "user2": {"token": user2_token},
-        "user1_email": "user1@example.com",
-        "user2_email": "user2@example.com",
-    }
