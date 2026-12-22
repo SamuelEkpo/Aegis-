@@ -1,0 +1,88 @@
+import os
+
+import httpx
+import pytest
+
+from providers import GeminiAdapter, ModelGateway, NvidiaNimAdapter, ProviderError
+
+MSGS = [{"role": "user", "content": "hello"}]
+
+
+def nvidia_ok(request):
+    assert request.headers["authorization"] == "Bearer test-nvidia-key"
+    assert request.url.path.endswith("/chat/completions")
+    import json
+    assert json.loads(request.content)["model"] == "z-ai/glm-5.3-flash"
+    return httpx.Response(200, json={
+        "model": "z-ai/glm-5.3-flash",
+        "choices": [{"message": {"content": "hi from glm"}}]})
+
+
+def gemini_ok(request):
+    assert request.headers["x-goog-api-key"] == "test-gemini-key"
+    assert ":generateContent" in str(request.url)
+    return httpx.Response(200, json={"candidates": [
+        {"content": {"parts": [{"text": "hi "}, {"text": "from gemini"}]}}]})
+
+
+def test_nvidia_adapter_mocked():
+    a = NvidiaNimAdapter(api_key="test-nvidia-key",
+                         transport=httpx.MockTransport(nvidia_ok))
+    r = a.complete(MSGS)
+    assert (r.provider, r.content) == ("nvidia_nim", "hi from glm")
+
+
+def test_gemini_adapter_mocked():
+    a = GeminiAdapter(api_key="test-gemini-key",
+                      transport=httpx.MockTransport(gemini_ok))
+    r = a.complete(MSGS)
+    assert (r.provider, r.content) == ("gemini", "hi from gemini")
+
+
+def test_fallback_nvidia_500_to_gemini():
+    gw = ModelGateway(adapters=[
+        NvidiaNimAdapter(api_key="k", transport=httpx.MockTransport(
+            lambda req: httpx.Response(500, json={}))),
+        GeminiAdapter(api_key="test-gemini-key",
+                      transport=httpx.MockTransport(gemini_ok)),
+    ])
+    assert gw.complete(MSGS).provider == "gemini"
+
+
+def test_fallback_on_timeout():
+    def boom(req):
+        raise httpx.ReadTimeout("slow", request=req)
+    gw = ModelGateway(adapters=[
+        NvidiaNimAdapter(api_key="k", transport=httpx.MockTransport(boom)),
+        GeminiAdapter(api_key="test-gemini-key",
+                      transport=httpx.MockTransport(gemini_ok)),
+    ])
+    assert gw.complete(MSGS).content == "hi from gemini"
+
+
+def test_unconfigured_and_unknown_provider():
+    gw = ModelGateway(adapters=[NvidiaNimAdapter(api_key=""),
+                                GeminiAdapter(api_key="")])
+    assert not gw.any_configured
+    assert [s.status for s in gw.statuses()] == ["unconfigured"] * 2
+    with pytest.raises(ProviderError):
+        gw.complete(MSGS)
+    with pytest.raises(ProviderError):
+        gw.complete(MSGS, preferred="bogus")
+
+
+def test_providers_endpoint_no_secrets(client, regular_user_token):
+    r = client.get("/api/v1/assistant/providers",
+                   headers={"Authorization": f"Bearer {regular_user_token}"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert {p["provider"] for p in body} == {"nvidia_nim", "gemini"}
+    assert all("key" not in str(p).lower() or "configured" in p for p in body)
+
+
+@pytest.mark.skipif(
+    not (os.getenv("NVIDIA_NIM_API_KEY") or os.getenv("GEMINI_API_KEY")),
+    reason="no provider keys in env; live test skipped")
+def test_live_provider():
+    r = ModelGateway().complete([{"role": "user", "content": "Reply: ok"}])
+    assert r.content

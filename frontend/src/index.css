@@ -1,0 +1,51 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Custom theme variables */
+:root {
+  --background: #0a0a0f;
+  --foreground: #ffffff;
+  --card: #1a1a24;
+  --primary: #ffffff;
+  --secondary: #e8e8e0;
+  --accent: #00e5ff;
+}
+
+/* Avatar/globe container */
+.avatar-globe {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  position: relative;
+  transition: all 0.3s ease;
+}
+
+/* State-specific avatar styling */
+.avatar-globe.idle { /* breathing/blinking/looking around */ }
+.avatar-globe.listening { /* lean-in + eye glow */ }
+.avatar-globe.thinking { /* head tilt + ring spin */ }
+.avatar-globe.speaking { /* mouth/waveform sync */ }
+.avatar-globe.executing { /* focused pose + task pulses */ }
+.avatar-globe.approval { /* amber alert pose */ }
+.avatar-globe.offline { /* dim + warning */ }
+.avatar-globe.success { /* celebration pulse */ }
+
+/* Voice reactivity */
+.voice-bar {
+  height: 8px;
+  background: var(--accent);
+  border-radius: 4px;
+  width: 0%;
+  animation: voice-peak 0.1s ease forwards;
+}
+
+@keyframes voice-peak {
+  0% { width: 0%; }
+  100% { width: var(--voice-level, 100%); }
+}
+
+/* Theme transitions */
+* {
+  transition: background-color 0.3s ease, color 0.3s ease;
+}

@@ -1,0 +1,64 @@
+# Core configuration for AEGIS backend
+import os
+from pathlib import Path
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Application
+    app_name: str = "AEGIS"
+    app_env: str = "development"
+    app_version: str = "0.1.0"
+
+    # Server
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
+
+    # Database (Sprint 01: SQLite; cloud: PostgreSQL + pgvector)
+    database_url: str = "sqlite:///./aegis_dev.db"
+
+    # Security
+    jwt_secret: str = Field(..., env="JWT_SECRET")  # Required, no hardcoded fallback
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 14
+
+    # Provider API keys (from environment only, never committed)
+    nvidia_nim_api_key: str = ""  # Set via env
+    nvidia_nim_model: str = "z-ai/glm-5.3-flash"
+    nvidia_nim_base_url: str = "https://integrate.api.nvidia.com/v1"
+    gemini_api_key: str = ""  # Set via env
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    default_model_provider: str = "nvidia_nim"
+    provider_timeout_seconds: float = 30.0
+
+    # Later providers (optional, also from env)
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    xai_api_key: str = ""
+
+    # Feature flags
+    enable_agent_execution: bool = False
+    enable_device_pairing: bool = False
+    log_level: str = "INFO"
+    cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
+    authorized_root: str = ""
+    rate_limit_per_minute: int = 120
+    auth_rate_limit_per_minute: int = 20
+    trust_proxy_headers: bool = False  # AEGIS_AUTHORIZED_ROOT; empty = ./authorized_files
+
+    # Derived
+    @property
+    def is_development(self) -> bool:
+        return self.app_env == "development"
+
+
+settings = Settings()

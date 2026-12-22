@@ -1,0 +1,238 @@
+# Database models for AEGIS backend (SQLite → PostgreSQL portable)
+import uuid
+from datetime import datetime, timezone
+from sqlalchemy import (
+    UUID,
+    Boolean,
+    Column,
+    DateTime,
+    String,
+    Text,
+    Integer,
+    ForeignKey,
+    Index,
+    JSON,
+)
+from sqlalchemy.sql import func
+from .base import Base
+
+
+class User(Base):
+    """User account."""
+    __tablename__ = "users"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    email = Column(String(255), unique=True, nullable=False)
+    password_hash = Column(String(128), nullable=False)
+    display_name = Column(String(128), nullable=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), default=func.now(), nullable=False
+    )
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+    refresh_token_hash = Column(String(128), nullable=True)
+
+
+class Device(Base):
+    """Registered device."""
+    __tablename__ = "devices"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    device_name = Column(String(128), nullable=False)
+    device_type = Column(String(64), nullable=False)  # e.g., "android", "windows"
+    platform = Column(String(64), nullable=False)  # e.g., "android", "linux"
+    platform_version = Column(String(32), nullable=True)
+    device_status = Column(String(32), default="online", nullable=False)
+    last_seen_at = Column(
+        DateTime(timezone=True), default=func.now(), nullable=False
+    )
+    created_at = Column(
+        DateTime(timezone=True), default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_devices_user_id", "user_id"),
+        Index("ix_devices_last_seen", "last_seen_at"),
+    )
+
+
+class Conversation(Base):
+    """Conversation thread."""
+    __tablename__ = "conversations"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    title = Column(String(255), nullable=True)
+    created_at = Column(
+        DateTime(timezone=True), default=func.now(), nullable=False
+    )
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_conversations_user_id", "user_id"),
+    )
+
+
+class Message(Base):
+    """ individual message in a conversation."""
+    __tablename__ = "messages"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    conversation_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    role = Column(String(32), nullable=False)  # "user", "assistant", "system"
+    content = Column(Text, nullable=False)
+    provider = Column(String(64), nullable=True)  # e.g., "nvidia_nim", "gemini"
+    model = Column(String(128), nullable=True)
+    created_at = Column(
+        DateTime(timezone=True), default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_messages_conversation_id", "conversation_id"),
+        Index("ix_messages_created_at", "created_at"),
+    )
+
+
+class Memory(Base):
+    """User memory / semantic entry."""
+    __tablename__ = "memories"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    memory_type = Column(String(32), nullable=False)  # e.g., "semantic", "episodic"
+    content = Column(Text, nullable=False)
+    importance = Column(Integer, default=1, nullable=False)
+    embedding = Column(JSON, nullable=True)  # pgvector in cloud
+    expires_at = Column(
+        DateTime(timezone=True), nullable=True
+    )  # Soft expiry
+    created_at = Column(
+        DateTime(timezone=True), default=func.now(), nullable=False
+    )
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_memories_user_id", "user_id"),
+        Index("ix_memories_importance", "importance"),
+    )
+
+
+class AgentTask(Base):
+    """Long-running agent task."""
+    __tablename__ = "agent_tasks"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    device_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("devices.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    title = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    status = Column(String(32), default="pending", nullable=False)  # pending, running, completed, failed, cancelled
+    risk_level = Column(Integer, default=0, nullable=False)  # 0-5
+    created_at = Column(
+        DateTime(timezone=True), default=func.now(), nullable=False
+    )
+    started_at = Column(
+        DateTime(timezone=True), nullable=True
+    )
+    completed_at = Column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        Index("ix_agent_tasks_user_id", "user_id"),
+        Index("ix_agent_tasks_status", "status"),
+    )
+
+
+class TaskStep(Base):
+    """Individual step within an agent task."""
+    __tablename__ = "task_steps"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    task_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("agent_tasks.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    step_number = Column(Integer, nullable=False)
+    tool_name = Column(String(128), nullable=True)
+    input_data = Column(JSON, nullable=True)
+    output_data = Column(JSON, nullable=True)
+    status = Column(String(32), default="pending", nullable=False)  # pending, running, completed, failed
+    created_at = Column(
+        DateTime(timezone=True), default=func.now(), nullable=False
+    )
+    completed_at = Column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        Index("ix_task_steps_task_id", "task_id"),
+        Index("ix_task_steps_step_number", "step_number"),
+    )
+
+
+class AuditEvent(Base):
+    """Audit log of significant actions."""
+    __tablename__ = "audit_events"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    device_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("devices.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    task_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("agent_tasks.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    event_type = Column(String(64), nullable=False)  # e.g., "login", "task_started", "task_completed"
+    action = Column(Text, nullable=False)
+    result = Column(String(32), nullable=False)  # e.g., "success", "failed", "blocked"
+    metadata = Column(JSON, nullable=True)  # Additional context
+    created_at = Column(
+        DateTime(timezone=True), default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_audit_events_user_id", "user_id"),
+        Index("ix_audit_events_created_at", "created_at"),
+    )

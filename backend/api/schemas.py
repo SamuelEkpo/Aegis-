@@ -1,0 +1,182 @@
+# API schemas for AEGIS backend
+from typing import Optional, List, Literal
+from datetime import datetime, timezone
+from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic.config import ConfigDict
+
+
+# --- Authentication ---
+
+class UserCreate(BaseModel):
+    email: str = Field(..., min_length=1, max_length=255, description="User email")
+    password: str = Field(..., min_length=8, description="Password, min 8 chars")
+    display_name: Optional[str] = Field(None, max_length=128, description="Display name")
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v):
+        if "@" not in v:
+            raise ValueError("Valid email required")
+        return v.lower()
+
+
+class UserLogin(BaseModel):
+    email: str = Field(..., min_length=1, max_length=255, description="User email")
+    password: str = Field(..., min_length=1, description="Password")
+
+
+class UserPublic(BaseModel):
+    id: str  # UUID as string
+    email: str
+    display_name: Optional[str] = None
+    is_active: bool
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class Token(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
+# --- Conversation ---
+
+class ConversationCreate(BaseModel):
+    title: Optional[str] = Field(None, max_length=255, description="Conversation title")
+
+
+class ConversationPublic(BaseModel):
+    id: str  # UUID as string
+    user_id: str  # UUID as string
+    title: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    message_count: int = 0
+    assistant_message: Optional[str] = None
+    provider: Optional[str] = None
+    model: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MessageCreate(BaseModel):
+    role: str = "user"
+    content: Optional[str] = None
+    message: Optional[str] = None
+    conversation_id: Optional[str] = None
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    @model_validator(mode="after")
+    def _content(self):
+        if not self.content: self.content=self.message
+        if not self.content: raise ValueError("content required")
+        return self
+
+
+class MessagePublic(BaseModel):
+    id: str  # UUID as string
+    conversation_id: str  # UUID as string
+    role: str
+    content: str
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Agent Tasks ---
+
+TaskStatus = Literal["pending", "running", "completed", "failed", "cancelled"]
+
+
+class TaskStepCreate(BaseModel):
+    step_number: int = Field(..., ge=1, description="Step number")
+    tool_name: Optional[str] = Field(None, max_length=128, description="Tool name")
+    input_data: Optional[dict] = Field(None, description="Input data JSON")
+    output_data: Optional[dict] = Field(None, description="Output data JSON")
+
+
+class TaskStepPublic(BaseModel):
+    id: str  # UUID as string
+    task_id: str  # UUID as string
+    step_number: int
+    tool_name: Optional[str]
+    input_data: Optional[dict]
+    output_data: Optional[dict]
+    status: str
+    created_at: datetime
+    completed_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AgentTaskCreate(BaseModel):
+    title: str = Field(..., max_length=255, description="Task title")
+    description: Optional[str] = Field(None, description="Task description")
+    risk_level: int = Field(0, ge=0, le=5, description="Risk level 0-5")
+
+
+class AgentTaskCreateResponse(BaseModel):
+    id: str  # UUID as string
+    user_id: str  # UUID as string
+    title: str
+    description: Optional[str]
+    status: TaskStatus
+    risk_level: int
+    created_at: datetime
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AgentTaskUpdate(BaseModel):
+    status: Optional[TaskStatus] = None
+    output_data: Optional[dict] = None
+
+
+class AgentTaskPublic(AgentTaskCreateResponse):
+    steps: List[TaskStepPublic] = []
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Devices ---
+
+class DevicePublic(BaseModel):
+    id: str  # UUID as string
+    device_name: str
+    device_type: Optional[str] = None
+    platform: Optional[str] = None
+    platform_version: Optional[str] = None
+    device_status: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Model Gateway ---
+
+class ProviderHealth(BaseModel):
+    provider: str
+    model: str
+    status: str  # "configured" | "unconfigured" (no live probe)
+    configured: bool = False
+    latency_ms: Optional[int] = None
+
+
+class UsageStats(BaseModel):
+    provider: str
+    model: str
+    requests_this_session: int = 0
+    tokens_used: int = 0
+    cost_estimate: float = 0.0
+class DeviceCreate(BaseModel):
+    device_name: str
+    device_type: str="android"
+    platform: str="android"
+    platform_version: Optional[str]=None
