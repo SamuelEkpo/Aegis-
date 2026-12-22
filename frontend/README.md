@@ -1,32 +1,41 @@
-# React + TypeScript + Vite
+# AEGIS PWA (web app)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Installable Progressive Web App — replaces the crashing native APK as the
+phone client. Same backend, same Google sign-in (single **Continue with
+Google** button), offline app shell via service worker.
 
-Currently, two official plugins are available:
+## Run / build
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+cd frontend
+npm install
+npm run dev        # http://127.0.0.1:5173 (proxies /api to 127.0.0.1:8000)
+npm test           # API wiring + PWA installability checks
+npm run build      # generates PNG icons, then dist/
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Deploy (Vercel)
+
+1. Import the `SamuelEkpo/Aegis-` repo in Vercel, **Root Directory = `frontend`**
+   (`vercel.json` already sets framework/build/output, SPA rewrite, SW headers).
+2. Optional env: `VITE_API_BASE=https://<deployed-backend>` and
+   `VITE_GOOGLE_CLIENT_ID=<web client ID>` (defaults are baked in).
+3. After deploy, two one-time activations:
+   - **Google Cloud** (project `aegis-518519`): add the deployed origin
+     (e.g. `https://aegis-….vercel.app`) to the **Web** OAuth client's
+     *Authorized JavaScript origins*, or Google sign-in will refuse.
+   - **Backend**: set `CORS_ORIGINS` to include the deployed origin, and
+     `GOOGLE_CLIENT_ID` to the web client ID.
+
+## Install on the phone
+
+Open the deployed URL in Chrome → **Install AEGIS app** button in the app,
+or browser menu ⋮ → **Install app / Add to Home screen**. It then launches
+full-screen from the home screen like a native app and works offline for the
+app shell (chat/tools still need the backend reachable).
+
+## API base
+
+Blank = same origin. In the app under **Backend API base URL** you can point
+it at a reachable backend, e.g. `http://127.0.0.1:8000` for the Termux
+backend on the same phone. Only valid http(s) URLs are saved.

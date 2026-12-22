@@ -1,2 +1,4 @@
 node_modules/
 dist/
+public/icon-*.png
+public/apple-touch-icon.png
