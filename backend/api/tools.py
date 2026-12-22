@@ -1,0 +1,76 @@
+"""Allowlisted device tools with approval policy. Server never runs shell/arbitrary FS.
+File tools are confined to AEGIS_AUTHORIZED_ROOT (default ./authorized_files).
+open_application returns a queued device action - honest: server cannot open phone apps."""
+import os, platform, shutil, time
+from pathlib import Path
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+from core.config import settings
+from db.models import AuditEvent, AgentTask
+from api.deps import SessionDep, CurrentUserDep
+router=APIRouter(tags=["tools"])
+# risk 0-5; >=3 requires explicit approved=true; 5 blocked (none allowlisted)
+TOOLS={
+ "get_system_status":0,"get_device_information":0,"list_authorized_files":1,
+ "search_authorized_files":1,"read_project_metadata":1,"create_reminder":2,
+ "create_text_document":3,"open_application":4}
+ALLOWED_APPS={"settings","camera","files","browser","calendar","clock","messages","phone"}
+class ToolRequest(BaseModel):
+    tool:str; arguments:dict=Field(default_factory=dict); approved:bool=False
+def _root():
+    r=Path(settings.authorized_root or os.environ.get("AEGIS_AUTHORIZED_ROOT") or "authorized_files").expanduser().resolve()
+    r.mkdir(parents=True,exist_ok=True); return r
+def _safe(rel:str):
+    root=_root(); p=(root/rel).resolve()
+    if root!=p and root not in p.parents: raise HTTPException(403,"Path outside authorized root")
+    return p
+def _audit(session,user,tool,result):
+    session.add(AuditEvent(user_id=user.id,event_type="tool_execution",action=tool,result=result,metadata={"tool":tool})); session.commit()
+@router.get("")
+def list_tools(current_user:CurrentUserDep):
+    return {"tools":[{"name":k,"risk_level":v,"approval_required":v>=3} for k,v in TOOLS.items()]}
+@router.post("/execute")
+def execute(req:ToolRequest,session:SessionDep,current_user:CurrentUserDep):
+    if req.tool not in TOOLS: raise HTTPException(403,"Tool not allowlisted")
+    risk=TOOLS[req.tool]; a=req.arguments
+    if risk>=3 and not req.approved:
+        _audit(session,current_user,req.tool,"approval_required")
+        return {"status":"approval_required","tool":req.tool,"risk_level":risk,"executed":False}
+    try:
+        if req.tool=="get_system_status":
+            out={"status":"operational","uptime_hint":int(time.time()),"disk_free_mb":shutil.disk_usage(_root()).free//1048576}
+        elif req.tool=="get_device_information":
+            out={"platform":platform.system(),"release":platform.release(),"machine":platform.machine(),"python":platform.python_version()}
+        elif req.tool=="list_authorized_files":
+            base=_safe(str(a.get("path","."))); out={"files":sorted(str(p.relative_to(_root())) for p in base.rglob("*") if p.is_file())[:200]}
+        elif req.tool=="search_authorized_files":
+            q=str(a.get("query","")).lower()
+            if not q: raise HTTPException(422,"query required")
+            out={"matches":[str(p.relative_to(_root())) for p in _root().rglob("*") if p.is_file() and q in p.name.lower()][:200]}
+        elif req.tool=="read_project_metadata":
+            base=_safe(str(a.get("path",".")))
+            out={"path":str(base.relative_to(_root())) if base!=_root() else ".","exists":base.exists(),
+                 "files":[p.name for p in base.iterdir()][:100] if base.is_dir() else []}
+        elif req.tool=="create_reminder":
+            title=str(a.get("title","")).strip()
+            if not title: raise HTTPException(422,"title required")
+            t=AgentTask(user_id=current_user.id,title=f"Reminder: {title}",description=str(a.get("when","")),status="pending",risk_level=2)
+            session.add(t); session.commit(); session.refresh(t); out={"reminder_id":str(t.id),"title":title,"when":a.get("when")}
+        elif req.tool=="create_text_document":
+            name=str(a.get("filename","")); content=str(a.get("content",""))
+            if Path(name).suffix.lower() not in {".txt",".md"}: raise HTTPException(422,"Only .txt/.md")
+            if len(content)>100_000: raise HTTPException(422,"Content too large")
+            p=_safe(name)
+            if p.exists(): raise HTTPException(409,"File exists, not overwriting")
+            p.parent.mkdir(parents=True,exist_ok=True); p.write_text(content); out={"created":str(p.relative_to(_root()))}
+        elif req.tool=="open_application":
+            app=str(a.get("application","")).lower()
+            if app not in ALLOWED_APPS: raise HTTPException(403,"Application not allowlisted")
+            out={"device_action":"open_application","application":app,"executed":False,
+                 "note":"Queued for device; server cannot open phone apps. Android client must execute after approval."}
+            _audit(session,current_user,req.tool,"queued")
+            return {"status":"queued_for_device","tool":req.tool,"risk_level":risk,"result":out}
+    except HTTPException:
+        _audit(session,current_user,req.tool,"blocked"); raise
+    _audit(session,current_user,req.tool,"success")
+    return {"status":"completed","tool":req.tool,"risk_level":risk,"result":out}

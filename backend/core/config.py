@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     enable_agent_execution: bool = False
     enable_device_pairing: bool = False
     log_level: str = "INFO"
+    cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
+    authorized_root: str = ""  # AEGIS_AUTHORIZED_ROOT; empty = ./authorized_files
 
     # Derived
     @property

@@ -11,4 +11,7 @@ export const api={
  createTask:(title:string,description:string)=>req<any>('/api/v1/agent/tasks',{method:'POST',body:JSON.stringify({title,description,risk_level:0})}),
  devices:()=>req<any[]>('/api/v1/devices/'),
  registerDevice:()=>req<any>('/api/v1/devices/register',{method:'POST',body:JSON.stringify({device_name:navigator.userAgent.slice(0,60),device_type:'web',platform:'web'})}),
+ tools:()=>req<any>('/api/v1/tools'),
+ executeTool:(tool:string,args:any={},approved=false)=>req<any>('/api/v1/tools/execute',{method:'POST',body:JSON.stringify({tool,arguments:args,approved})}),
+ voiceStatus:()=>req<any>('/api/v1/voice/status'),
  health:()=>req<any>('/health')};
