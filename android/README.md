@@ -1,5 +1,28 @@
 # AEGIS Android
 
-**Status:** Draft (Milestone 0)
+**Status:** Shell built (Sprint 01) — not yet compiled/installed. No JDK/Android SDK was
+available in the build environment, so APK build and Galaxy A32 install are unverified.
 
-Planned Android client (release 0.4): Kotlin/Jetpack Compose, manual activation first, supported intents/APIs, offline intents, wake-word prototype in 0.5. Galaxy A32 first target. No code yet (Milestone 0).
+Kotlin + Jetpack Compose, phone-first, locked orb design (idle/listening/thinking/error/
+offline states), manual activation only (no wake word yet).
+
+## What works in code
+- Auth + chat against the real backend API (`/api/v1/auth/*`, `/api/v1/assistant/chat`), no mocks.
+  If no provider is configured on the backend, the reply is shown honestly as stored-only.
+- Backend base URL: editable in-app, persisted; build default from `local.properties`
+  `aegis.apiBase=...` (default `http://10.0.2.2:8000`, emulator host). On the Galaxy A32 use
+  the PC/phone backend LAN address or deployed URL. Cleartext is enabled for local dev only —
+  use HTTPS before any public release.
+- Default-assistant stub: `VoiceInteractionService` + session + recognition service registered
+  so AEGIS can be selected as assistant; assist opens the app. Recognition fails honestly
+  (`ERROR_CLIENT`) — no fake transcripts, no autonomous device actions.
+
+## Build (needs JDK 17 + Android SDK 35)
+The Gradle wrapper jar is not vendored; generate it once with a local Gradle 8.9+, or open
+in Android Studio:
+```
+cd android && gradle wrapper --gradle-version 8.9 && ./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+APK: `app/build/outputs/apk/debug/app-debug.apk` — install on Galaxy A32, set API base,
+sign in, chat. Token is stored in app-private SharedPreferences (move to encrypted storage
+before release).
