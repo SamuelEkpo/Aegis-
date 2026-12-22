@@ -1,0 +1,14 @@
+# Railway service config for the AEGIS backend.
+# In Railway: New Project -> Deploy from GitHub repo SamuelEkpo/Aegis-,
+# then set the service Root Directory to `backend` so this file and
+# pyproject.toml are picked up. Add a PostgreSQL database to the project
+# and reference its DATABASE_URL in this service's variables.
+[build]
+builder = "RAILPACK"
+
+[deploy]
+startCommand = "uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+healthcheckPath = "/health"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

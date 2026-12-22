@@ -82,9 +82,15 @@ async def health(session=Depends(get_session)):
     return {"status": "healthy", "database": "connected"}
 
 def main() -> None:
-    """Console entry point (aegis-backend)."""
+    """Console entry point (aegis-backend).
+
+    Railway (and most PaaS) injects $PORT and expects binding on 0.0.0.0;
+    locally we keep the configured API_HOST/API_PORT defaults.
+    """
     import uvicorn
-    uvicorn.run(app, host=settings.api_host, port=settings.api_port)
+    port = int(os.environ.get("PORT") or settings.api_port)
+    host = os.environ.get("API_HOST") or ("0.0.0.0" if os.environ.get("PORT") else settings.api_host)
+    uvicorn.run(app, host=host, port=port)
 
 
 if __name__ == "__main__":

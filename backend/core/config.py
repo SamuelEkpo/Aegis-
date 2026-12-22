@@ -49,7 +49,9 @@ class Settings(BaseSettings):
     enable_agent_execution: bool = False
     enable_device_pairing: bool = False
     log_level: str = "INFO"
-    cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
+    # Deployed PWA origin included so Railway works out of the box;
+    # override with CORS_ORIGINS when the frontend domain changes.
+    cors_origins: str = "https://aegis-ebon-psi.vercel.app,http://127.0.0.1:5173,http://localhost:5173"
     authorized_root: str = ""
     rate_limit_per_minute: int = 120
     auth_rate_limit_per_minute: int = 20

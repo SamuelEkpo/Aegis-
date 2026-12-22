@@ -20,8 +20,12 @@ import os
 from db.base import Base  # noqa: F401
 from db import models  # noqa: F401
 target_metadata = Base.metadata
-if os.environ.get('DATABASE_URL'):
-    config.set_main_option('sqlalchemy.url', os.environ['DATABASE_URL'])
+from db import normalize_database_url  # noqa: E402
+_url = os.environ.get('DATABASE_URL') or config.get_main_option('sqlalchemy.url') or ''
+if _url:
+    # psycopg dialect for Railway URLs; escape % for configparser.
+    config.set_main_option(
+        'sqlalchemy.url', normalize_database_url(_url).replace('%', '%%'))
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

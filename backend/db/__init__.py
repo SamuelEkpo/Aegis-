@@ -10,10 +10,21 @@ from .base import Base
 # Import all models so they are registered on Base.metadata
 from . import models  # noqa: F401 (registers models on Base.metadata)
 
-database_url = os.getenv(
+def normalize_database_url(url: str) -> str:
+    """Railway/Heroku-style URLs use postgres:// or postgresql://, which
+    SQLAlchemy maps to the psycopg2 dialect. We ship psycopg 3, so rewrite
+    to the explicit psycopg dialect. Other URLs pass through unchanged."""
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
+database_url = normalize_database_url(os.getenv(
     "DATABASE_URL",
     "sqlite:///./aegis_dev.db",
-)
+))
 
 if database_url in ("sqlite://", "sqlite:///:memory:"):
     engine = create_engine(database_url, connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -47,7 +58,8 @@ def init_db() -> None:
         backend_dir = Path(__file__).resolve().parent.parent
         cfg = Config(str(backend_dir / "alembic.ini"))
         cfg.set_main_option("script_location", str(backend_dir / "migrations"))
-        cfg.set_main_option("sqlalchemy.url", database_url)
+        # Escape % so configparser interpolation cannot corrupt passwords.
+        cfg.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
         command.upgrade(cfg, "head")
     else:
         Base.metadata.create_all(bind=engine)

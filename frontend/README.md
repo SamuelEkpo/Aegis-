@@ -18,14 +18,20 @@ npm run build      # generates PNG icons, then dist/
 
 1. Import the `SamuelEkpo/Aegis-` repo in Vercel, **Root Directory = `frontend`**
    (`vercel.json` already sets framework/build/output, SPA rewrite, SW headers).
-2. Optional env: `VITE_API_BASE=https://<deployed-backend>` and
-   `VITE_GOOGLE_CLIENT_ID=<web client ID>` (defaults are baked in).
+2. Env (see `.env.example`): set `VITE_API_BASE` to the Railway backend's
+   public domain, e.g. `VITE_API_BASE=https://<your-railway-domain>.up.railway.app`
+   (no trailing slash), and optionally `VITE_GOOGLE_CLIENT_ID=<web client ID>`
+   (a default is baked in). `VITE_API_BASE` is a build-time value — after
+   changing it in Vercel you must redeploy for it to take effect.
 3. After deploy, two one-time activations:
    - **Google Cloud** (project `aegis-518519`): add the deployed origin
      (e.g. `https://aegis-….vercel.app`) to the **Web** OAuth client's
      *Authorized JavaScript origins*, or Google sign-in will refuse.
-   - **Backend**: set `CORS_ORIGINS` to include the deployed origin, and
-     `GOOGLE_CLIENT_ID` to the web client ID.
+   - **Backend (Railway)**: deploy per `backend/README.md` (Root Directory
+     = `backend`), set `CORS_ORIGINS` to include the deployed origin
+     (`https://aegis-ebon-psi.vercel.app` is the built-in default), and
+     `GOOGLE_CLIENT_ID` to the web client ID. Then put the Railway domain
+     in Vercel as `VITE_API_BASE` (step 2) and redeploy the frontend.
 
 ## Install on the phone
 
