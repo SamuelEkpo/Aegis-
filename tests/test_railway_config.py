@@ -10,7 +10,17 @@ def test_pyproject_railway_ready():
     assert 'build-backend = "setuptools.build_meta"' in text
     assert 'requires-python = ">=3.12"' in text
     assert "psycopg[binary]==" in text  # Postgres driver for Railway
+    # google.auth.transport.requests needs requests, which google-auth
+    # only provides via its [requests] extra; without the pin Google
+    # sign-in fails verification in production.
+    assert "requests==" in text
     assert 'testpaths = ["../tests"]' in text
+
+
+def test_google_auth_transport_importable():
+    from google.auth.transport import requests as google_requests
+
+    assert google_requests.Request is not None
 
 
 def test_railway_toml_start_and_healthcheck():

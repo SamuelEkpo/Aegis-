@@ -11,7 +11,10 @@ requires-python = ">=3.12"
 # Exact pins (audit 2026-12-22): reviewed upgrades only, no floating installs.
 # psycopg[binary] is the PostgreSQL driver for Railway DATABASE_URL
 # (db/__init__.py rewrites postgresql:// to postgresql+psycopg://).
-dependencies = ["fastapi==0.168.4","uvicorn==0.58.0","pydantic==2.14.4","pydantic-settings==2.16.4","sqlalchemy==2.1.10","alembic==1.20.1","pytest==9.2.0","httpx==0.29.0","argon2-cffi==25.1.0","structlog==26.1.0","pyjwt==2.15.1","google-auth==2.63.7","psycopg[binary]==3.3.10"]
+# requests is required by google.auth.transport.requests, which
+# api/google_auth.py uses to verify Google ID tokens; google-auth only
+# pulls it in via its [requests] extra, so pin it explicitly here.
+dependencies = ["fastapi==0.168.4","uvicorn==0.58.0","pydantic==2.14.4","pydantic-settings==2.16.4","sqlalchemy==2.1.10","alembic==1.20.1","pytest==9.2.0","httpx==0.29.0","argon2-cffi==25.1.0","structlog==26.1.0","pyjwt==2.15.1","google-auth==2.63.7","requests==2.34.2","psycopg[binary]==3.3.10"]
 
 [project.scripts]
 aegis-backend = "app.main:main"
