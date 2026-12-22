@@ -1,0 +1,55 @@
+# Core configuration for AEGIS backend
+import os
+from pathlib import Path
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Application
+    app_name: str = "AEGIS"
+    app_env: str = "development"
+    app_version: str = "0.1.0"
+
+    # Server
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
+
+    # Database (Sprint 01: SQLite; cloud: PostgreSQL + pgvector)
+    database_url: str = "sqlite:///./aegis_dev.db"
+
+    # Security
+    jwt_secret: str = Field(..., env="JWT_SECRET")  # Required, no hardcoded fallback
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 14
+
+    # Provider API keys (from environment only, never committed)
+    nvidia_nim_api_key: str = ""  # Set via env
+    nvidia_nim_model: str = "z-ai/glm-5.3-flash"
+    gemini_api_key: str = ""  # Set via env
+    gemini_model: str = ""
+
+    # Later providers (optional, also from env)
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    xai_api_key: str = ""
+
+    # Feature flags
+    enable_agent_execution: bool = False
+    enable_device_pairing: bool = False
+    log_level: str = "INFO"
+
+    # Derived
+    @property
+    def is_development(self) -> bool:
+        return self.app_env == "development"
+
+
+settings = Settings()

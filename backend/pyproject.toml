@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "aegis-backend"
+version = "0.1.0"
+description = "AEGIS Core Backend — Sprint 01"
+
+[project.dependencies]
+fastapi
+uvicorn
+pydantic
+pydantic-settings
+sqlalchemy
+alembic
+pytest
+pytest-httpx
+httpx
+argon2-cffi
+structlog
+pyjwt
+
+[project.scripts]
+aegis-backend = "app.main:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_functions = "*"
+markers =
+    auth = "auth tests"
+    api = "API tests"
+    db = "database tests"
+
+[tool.setuptools.packages.find]
+where = ["."]
