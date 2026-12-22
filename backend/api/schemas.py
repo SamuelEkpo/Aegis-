@@ -20,6 +20,9 @@ class UserCreate(BaseModel):
         return v.lower()
 
 
+class GoogleLogin(BaseModel):
+    id_token: str = Field(..., min_length=10, description="Google ID token from GIS / Credential Manager")
+
 class UserLogin(BaseModel):
     email: str = Field(..., min_length=1, max_length=255, description="User email")
     password: str = Field(..., min_length=1, description="Password")

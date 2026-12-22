@@ -23,7 +23,8 @@ class User(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
     email = Column(String(255), unique=True, nullable=False)
-    password_hash = Column(String(128), nullable=False)
+    password_hash = Column(String(255), nullable=True)  # null for Google-only accounts
+    google_sub = Column(String(255), unique=True, nullable=True, index=True)
     display_name = Column(String(128), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(

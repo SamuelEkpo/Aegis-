@@ -53,7 +53,8 @@ class Settings(BaseSettings):
     authorized_root: str = ""
     rate_limit_per_minute: int = 120
     auth_rate_limit_per_minute: int = 20
-    trust_proxy_headers: bool = False  # AEGIS_AUTHORIZED_ROOT; empty = ./authorized_files
+    trust_proxy_headers: bool = False
+    google_client_id: str = ""  # GOOGLE_CLIENT_ID (web client ID; Android uses it as serverClientId)
 
     # Derived
     @property

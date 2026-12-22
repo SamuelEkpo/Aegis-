@@ -26,13 +26,8 @@ class ApiClient(private val baseUrl: String, private val token: () -> String?) {
             if (text.isBlank()) JSONObject() else JSONObject(text)
         }
 
-    suspend fun login(email: String, password: String): Token =
-        post("/api/v1/auth/login", JSONObject().put("email", email).put("password", password), auth = false)
-            .let { Token(it.getString("access_token"), it.optString("refresh_token")) }
-
-    suspend fun register(email: String, password: String, displayName: String): Token =
-        post("/api/v1/auth/register", JSONObject().put("email", email).put("password", password)
-            .put("display_name", displayName), auth = false)
+    suspend fun google(idToken: String): Token =
+        post("/api/v1/auth/google", JSONObject().put("id_token", idToken), auth = false)
             .let { Token(it.getString("access_token"), it.optString("refresh_token")) }
 
     suspend fun revoke() { post("/api/v1/auth/revoke", JSONObject()) }

@@ -17,12 +17,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import dev.sterling.aegis.voice.AndroidStt
 import dev.sterling.aegis.voice.AndroidTts
 import androidx.compose.ui.platform.LocalContext
+import android.app.Activity
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 
 private val Navy = Color(0xFF050914); private val Cyan = Color(0xFF22D3EE); private val Violet = Color(0xFF8B5CF6)
 
@@ -59,7 +63,6 @@ fun Orb(state: OrbState) {
 fun AegisApp(initialBase: String, initialToken: String?, onSave: (String, String?) -> Unit) {
     var base by remember { mutableStateOf(initialBase) }
     var token by remember { mutableStateOf(initialToken) }
-    var email by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }
     var input by remember { mutableStateOf("") }; var log by remember { mutableStateOf(listOf<String>()) }
     var busy by remember { mutableStateOf(false) }; var error by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
@@ -82,14 +85,21 @@ fun AegisApp(initialBase: String, initialToken: String?, onSave: (String, String
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(base, { base = it; onSave(it, token) }, label = { Text("Backend API base URL") }, modifier = Modifier.fillMaxWidth())
         if (token == null) {
-            OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(password, { password = it }, label = { Text("Password") },
-                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-            Row {
-                Button(onClick = { run { val t = api.login(email, password); token = t.accessToken; onSave(base, token); log = log + "Signed in." } }) { Text("Sign in") }
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = { run { val t = api.register(email, password, ""); token = t.accessToken; onSave(base, token); log = log + "Registered." } }) { Text("Register") }
-            }
+            // Single Google sign-in (Credential Manager). GOOGLE_CLIENT_ID is the
+            // web OAuth client ID, used as serverClientId; backend verifies the ID token.
+            Button(enabled = !busy, onClick = { run {
+                if (BuildConfig.GOOGLE_CLIENT_ID.isBlank()) throw IllegalStateException("Google sign-in not configured: set aegis.googleClientId in local.properties (web client ID)")
+                val option = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(BuildConfig.GOOGLE_CLIENT_ID)
+                    .build()
+                val result = CredentialManager.create(ctx).getCredential(
+                    ctx as Activity, GetCredentialRequest(listOf(option)))
+                val idToken = GoogleIdTokenCredential.createFrom(result.credential.data).idToken
+                val t = api.google(idToken); token = t.accessToken; onSave(base, token); log = log + "Signed in with Google."
+            } }) { Text("Continue with Google") }
+            if (BuildConfig.GOOGLE_CLIENT_ID.isBlank()) Text("Google sign-in not configured yet.", color = Color.LightGray)
+            log.forEach { Text(it, color = Color.White, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) }
         } else {
             log.forEach { Text(it, color = Color.White, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) }
             OutlinedTextField(input, { input = it }, label = { Text("Ask AEGIS") }, modifier = Modifier.fillMaxWidth())

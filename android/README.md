@@ -28,4 +28,7 @@ sign in, chat. Token is stored in app-private SharedPreferences (move to encrypt
 before release).
 
 ## Round-up 22 Dec 2026
-Toolchain installed in VM (JDK17, Gradle 8.9, SDK platform35/build-tools35 via direct zips; sdkmanager proxy auth fails) but Gradle daemon fork dies ("Could not receive a message from the daemon") even on empty project / foreground hangs — APK not built here. On PC/Android Studio or phone Termux with JDK17+SDK: `cd android && gradle wrapper --gradle-version 8.9 && ./gradlew :app:testDebugUnitTest :app:assembleDebug`, install `app/build/outputs/apk/debug/app-debug.apk` on Galaxy A32, set API base to backend LAN/deployed URL, register/login, chat, test manual Activate. Voice wake/STT/TTS are honest stubs.
+Toolchain installed in VM (JDK17, Gradle 8.9, SDK platform35/build-tools35 via direct zips; sdkmanager proxy auth fails) but Gradle daemon fork dies ("Could not receive a message from the daemon") even on empty project / foreground hangs — APK not built here. On PC/Android Studio or phone Termux with JDK17+SDK: `cd android && gradle wrapper --gradle-version 8.9 && ./gradlew :app:testDebugUnitTest :app:assembleDebug`, install `app/build/outputs/apk/debug/app-debug.apk` on Galaxy A32, set API base to backend LAN/deployed URL, Continue with Google (set aegis.googleClientId=<web client ID> in android/local.properties; backend GOOGLE_CLIENT_ID same value), chat, test manual Activate. Voice wake/STT/TTS are honest stubs.
+
+
+Google sign-in: single Continue with Google button (Credential Manager). Set `aegis.googleClientId` in `android/local.properties` to the web OAuth client ID; backend env `GOOGLE_CLIENT_ID` must be the same. No client ID = button reports not configured (no fake auth).

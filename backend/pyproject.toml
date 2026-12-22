@@ -7,7 +7,7 @@ name = "aegis-backend"
 version = "0.1.0"
 description = "AEGIS Core Backend — Sprint 01"
 
-dependencies = ["fastapi","uvicorn","pydantic","pydantic-settings","sqlalchemy","alembic","pytest","httpx","argon2-cffi","structlog","pyjwt"]
+dependencies = ["fastapi","uvicorn","pydantic","pydantic-settings","sqlalchemy","alembic","pytest","httpx","argon2-cffi","structlog","pyjwt","google-auth"]
 
 [project.scripts]
 aegis-backend = "app.main:main"
