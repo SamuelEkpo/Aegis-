@@ -7,7 +7,8 @@ name = "aegis-backend"
 version = "0.1.0"
 description = "AEGIS Core Backend — Sprint 01"
 
-dependencies = ["fastapi","uvicorn","pydantic","pydantic-settings","sqlalchemy","alembic","pytest","httpx","argon2-cffi","structlog","pyjwt","google-auth"]
+# Exact pins (audit 2026-12-22): reviewed upgrades only, no floating installs.
+dependencies = ["fastapi==0.168.4","uvicorn==0.58.0","pydantic==2.14.4","pydantic-settings==2.16.4","sqlalchemy==2.1.10","alembic==1.20.1","pytest==9.2.0","httpx==0.29.0","argon2-cffi==25.1.0","structlog==26.1.0","pyjwt==2.15.1","google-auth==2.63.7"]
 
 [project.scripts]
 aegis-backend = "app.main:main"
@@ -15,10 +16,7 @@ aegis-backend = "app.main:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_functions = "*"
-markers =
-    auth = "auth tests"
-    api = "API tests"
-    db = "database tests"
+markers = ["auth: auth tests", "api: API tests", "db: database tests"]
 
 [tool.setuptools.packages.find]
 where = ["."]

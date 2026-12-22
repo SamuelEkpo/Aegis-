@@ -43,3 +43,18 @@ test('icons are generated at build time', () => {
   for (const f of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'])
     assert.ok(gen.includes(f));
 });
+
+test('audit: token in sessionStorage only, security headers, no dead code', () => {
+  const main = read('./main.tsx'), api = read('./api.ts');
+  assert.ok(main.includes("sessionStorage.setItem('aegis_token'"));
+  assert.ok(!main.includes("localStorage.setItem('aegis_token'"));
+  assert.ok(api.includes("sessionStorage.getItem('aegis_token'"));
+  const v = JSON.parse(read('../vercel.json'));
+  const global = v.headers.find((h) => h.source === '/(.*)').headers;
+  const keys = Object.fromEntries(global.map((h) => [h.key, h.value]));
+  assert.ok(keys['Content-Security-Policy'].includes("frame-ancestors 'none'"));
+  assert.ok(keys['Strict-Transport-Security'].includes('max-age=31536000'));
+  assert.equal(keys['X-Frame-Options'], 'DENY');
+  assert.ok(!fs.existsSync(new URL('./App.tsx', import.meta.url)));
+  assert.ok(!fs.existsSync(new URL('./providers', import.meta.url)));
+});

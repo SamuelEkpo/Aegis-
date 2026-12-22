@@ -25,6 +25,7 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=False)
     password_hash = Column(String(255), nullable=True)  # null for Google-only accounts
     google_sub = Column(String(255), unique=True, nullable=True, index=True)
+    email_verified = Column(Boolean, default=False, nullable=False)  # True only via Google-verified email
     display_name = Column(String(128), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(

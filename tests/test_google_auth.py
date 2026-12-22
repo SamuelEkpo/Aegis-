@@ -37,3 +37,31 @@ def test_google_unconfigured_503(client, db_session, monkeypatch):
     monkeypatch.setattr(auth_module, "verify_google_id_token", nc)
     r = client.post("/api/v1/auth/google", json={"id_token": "x" * 20})
     assert r.status_code == 503
+
+def test_google_email_collision_never_links_unverified_password_account(client, db_session, monkeypatch):
+    # Attacker pre-registers victim's email (unverified), victim uses Google.
+    r = client.post("/api/v1/auth/register", json={"email": "victim@example.com", "password": "attacker-pass-1", "display_name": "Attacker"})
+    assert r.status_code == 201
+    claims = {"sub": "victim-google-sub", "email": "victim@example.com", "email_verified": True, "name": "Victim"}
+    monkeypatch.setattr(auth_module, "verify_google_id_token", lambda t: dict(claims))
+    r = client.post("/api/v1/auth/google", json={"id_token": "x" * 20})
+    assert r.status_code == 409, r.text
+    user = db_session.execute(select(User).where(User.email == "victim@example.com")).scalar_one()
+    db_session.refresh(user)
+    assert user.google_sub is None and user.email_verified is False
+
+def test_google_link_requires_authenticated_owner(client, db_session, monkeypatch):
+    r = client.post("/api/v1/auth/register", json={"email": "owner@example.com", "password": "owner-pass-123", "display_name": "Owner"})
+    token = r.json()["access_token"]
+    claims = {"sub": "owner-google-sub", "email": "owner@example.com", "email_verified": True, "name": "Owner"}
+    monkeypatch.setattr(auth_module, "verify_google_id_token", lambda t: dict(claims))
+    # Unauthenticated link attempt rejected.
+    assert client.post("/api/v1/auth/google/link", json={"id_token": "x" * 20}).status_code == 401
+    r = client.post("/api/v1/auth/google/link", json={"id_token": "x" * 20},
+                    headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200 and r.json()["linked"] is True
+    # Now Google sign-in works and reuses the same account.
+    r = client.post("/api/v1/auth/google", json={"id_token": "x" * 20})
+    assert r.status_code == 200
+    users = db_session.execute(select(User)).scalars().all()
+    assert len(users) == 1 and users[0].email_verified is True

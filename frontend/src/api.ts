@@ -34,7 +34,7 @@ export function setApiBase(value: string): boolean {
 export type Token = { access_token: string; refresh_token: string; token_type: string; expires_in: number };
 
 async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
-  const t = localStorage.getItem('aegis_token');
+  const t = sessionStorage.getItem('aegis_token');
   let r: Response;
   try {
     r = await fetch(getApiBase() + path, {

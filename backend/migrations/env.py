@@ -16,8 +16,12 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
+import os
 from db.base import Base  # noqa: F401
+from db import models  # noqa: F401
 target_metadata = Base.metadata
+if os.environ.get('DATABASE_URL'):
+    config.set_main_option('sqlalchemy.url', os.environ['DATABASE_URL'])
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

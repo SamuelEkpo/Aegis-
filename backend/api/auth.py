@@ -16,7 +16,7 @@ def _issue(user, session):
 def register(user_in: UserCreate, session: SessionDep):
     if session.execute(select(User).where(User.email==user_in.email.lower())).scalar_one_or_none():
         raise HTTPException(400,"Invalid credentials")
-    user=User(email=user_in.email.lower(),password_hash=password_hasher.hash(user_in.password),display_name=user_in.display_name,is_active=True)
+    user=User(email=user_in.email.lower(),password_hash=password_hasher.hash(user_in.password),display_name=user_in.display_name,is_active=True,email_verified=False)
     session.add(user); session.commit(); session.refresh(user); return _issue(user,session)
 @router.post("/login", response_model=Token)
 def login(user_in: UserLogin, session: SessionDep):
@@ -44,17 +44,39 @@ def google_login(body: GoogleLogin, session: SessionDep):
     email = claims["email"].lower(); sub = claims["sub"]
     user = session.execute(select(User).where(User.google_sub == sub)).scalar_one_or_none()
     if user is None:
-        # Link to an existing account only on Google-verified email.
-        user = session.execute(select(User).where(User.email == email)).scalar_one_or_none()
-    if user is None:
+        # Never link by email alone: /register does not verify email ownership,
+        # so an attacker could pre-register a victim's address and inherit the
+        # victim's Google identity. Existing accounts link explicitly while
+        # authenticated via POST /auth/google/link.
+        existing = session.execute(select(User).where(User.email == email)).scalar_one_or_none()
+        if existing is not None:
+            raise HTTPException(409, "An account with this email already exists. Sign in with your password, then link Google from your account.")
         user = User(email=email, password_hash=None, google_sub=sub,
-                    display_name=claims.get("name"), is_active=True)
+                    display_name=claims.get("name"), is_active=True, email_verified=True)
         session.add(user)
-    else:
-        user.google_sub = sub
-        if claims.get("name") and not user.display_name:
-            user.display_name = claims["name"]
+    elif claims.get("name") and not user.display_name:
+        user.display_name = claims["name"]
     if not user.is_active:
         raise HTTPException(401, "Invalid Google credential")
     session.commit(); session.refresh(user)
     return _issue(user, session)
+
+
+@router.post("/google/link")
+def google_link(body: GoogleLogin, session: SessionDep, current_user: CurrentUserDep):
+    """Link a Google identity to the authenticated account (explicit merge)."""
+    try:
+        claims = verify_google_id_token(body.id_token)
+    except GoogleAuthError as exc:
+        if str(exc) == "not_configured":
+            raise HTTPException(503, "Google sign-in not configured")
+        raise HTTPException(401, "Invalid Google credential")
+    if claims["email"].lower() != current_user.email.lower():
+        raise HTTPException(403, "Google email does not match this account")
+    other = session.execute(select(User).where(User.google_sub == claims["sub"])).scalar_one_or_none()
+    if other is not None and other.id != current_user.id:
+        raise HTTPException(409, "This Google account is already linked to another user")
+    current_user.google_sub = claims["sub"]
+    current_user.email_verified = True
+    session.add(current_user); session.commit()
+    return {"linked": True, "email_verified": True}

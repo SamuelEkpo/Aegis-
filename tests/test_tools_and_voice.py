@@ -7,9 +7,9 @@ def test_tools_allowlist_and_approval(client,regular_user_token,tmp_path,monkeyp
     assert client.post("/api/v1/tools/execute",headers=h,json={"tool":"shell","arguments":{}}).status_code==403
     r=client.post("/api/v1/tools/execute",headers=h,json={"tool":"get_system_status"}); assert r.json()["status"]=="completed"
     r=client.post("/api/v1/tools/execute",headers=h,json={"tool":"create_text_document","arguments":{"filename":"a.md","content":"hi"}})
-    assert r.json()["status"]=="approval_required" and not (tmp_path/"a.md").exists()
+    assert r.json()["status"]=="approval_required" and not list(tmp_path.rglob("a.md"))
     r=client.post("/api/v1/tools/execute",headers=h,json={"tool":"create_text_document","approved":True,"arguments":{"filename":"a.md","content":"hi"}})
-    assert r.json()["status"]=="completed" and (tmp_path/"a.md").read_text()=="hi"
+    assert r.json()["status"]=="completed" and [f.read_text() for f in tmp_path.rglob("a.md")]==["hi"]  # per-user sandbox subdir
     assert client.post("/api/v1/tools/execute",headers=h,json={"tool":"list_authorized_files","arguments":{"path":"../"}}).status_code==403
     r=client.post("/api/v1/tools/execute",headers=h,json={"tool":"search_authorized_files","arguments":{"query":"a.m"}}); assert r.json()["result"]["matches"]==["a.md"]
     r=client.post("/api/v1/tools/execute",headers=h,json={"tool":"create_reminder","arguments":{"title":"Call","when":"tomorrow"}}); assert r.json()["status"]=="completed"

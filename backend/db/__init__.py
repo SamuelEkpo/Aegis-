@@ -36,10 +36,18 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
 def init_db() -> None:
-    """Create all tables (Sprint 01: SQLite, file-backed by default).
-
-    Idempotent: Base.metadata.create_all is safe to call multiple times;
-    it does not fail if tables/indexes already exist (checkfirst=True by default).
-    Never uses drop_all — that is reserved for test fixtures only.
-    """
-    Base.metadata.create_all(bind=engine)
+    """Provision schema. Production/staging: Alembic `upgrade head` is the
+    source of truth (no create_all drift). Dev/test: create_all convenience.
+    Never drop_all (test fixtures only)."""
+    env = os.environ.get("APP_ENV", "development").lower()
+    if env in {"production", "prod", "staging"}:
+        from pathlib import Path
+        from alembic import command
+        from alembic.config import Config
+        backend_dir = Path(__file__).resolve().parent.parent
+        cfg = Config(str(backend_dir / "alembic.ini"))
+        cfg.set_main_option("script_location", str(backend_dir / "migrations"))
+        cfg.set_main_option("sqlalchemy.url", database_url)
+        command.upgrade(cfg, "head")
+    else:
+        Base.metadata.create_all(bind=engine)

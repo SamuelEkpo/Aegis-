@@ -24,10 +24,14 @@ init_db()
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
+_prod = settings.app_env.lower() in {"production", "prod", "staging"}
 app = FastAPI(
     title="AEGIS Backend",
     version="0.1.0",
     description="AEGIS Core v0.1.0 — Multi-model conversation backend",
+    docs_url=None if _prod else "/docs",
+    redoc_url=None if _prod else "/redoc",
+    openapi_url=None if _prod else "/openapi.json",
 )
 
 # CORS - configure for production as needed
@@ -49,7 +53,13 @@ app.include_router(tools_router, prefix="/api/v1/tools", tags=["tools"])
 app.include_router(voice_router, prefix="/api/v1/voice", tags=["voice"])
 @app.middleware("http")
 async def security_headers(request, call_next):
-    r=await call_next(request); r.headers["X-Content-Type-Options"]="nosniff"; r.headers["X-Frame-Options"]="DENY"; r.headers["Referrer-Policy"]="no-referrer"; return r
+    r=await call_next(request)
+    r.headers["X-Content-Type-Options"]="nosniff"; r.headers["X-Frame-Options"]="DENY"
+    r.headers["Referrer-Policy"]="no-referrer"
+    r.headers["Content-Security-Policy"]="default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    r.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=()"
+    if _prod: r.headers["Strict-Transport-Security"]="max-age=31536000; includeSubDomains"
+    return r
 
 
 @app.get("/")
@@ -65,3 +75,12 @@ async def root():
 @app.get("/health")
 async def health():
     return {"status": "healthy", "database": "connected"}
+
+def main() -> None:
+    """Console entry point (aegis-backend)."""
+    import uvicorn
+    uvicorn.run(app, host=settings.api_host, port=settings.api_port)
+
+
+if __name__ == "__main__":
+    main()

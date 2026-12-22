@@ -62,7 +62,7 @@ function ApiSettings({ onError }: { onError: (m: string) => void }) {
 }
 
 function App() {
-  const [authed, setAuthed] = useState(!!localStorage.getItem('aegis_token'));
+  const [authed, setAuthed] = useState(!!sessionStorage.getItem('aegis_token'));
   const [tab, setTab] = useState('home');
   const [msg, setMsg] = useState('');
   const [items, setItems] = useState<any[]>([]);
@@ -74,7 +74,7 @@ function App() {
   async function onGoogleCredential(credential: string) {
     try {
       const t = await api.google(credential);
-      localStorage.setItem('aegis_token', t.access_token);
+      sessionStorage.setItem('aegis_token', t.access_token); localStorage.removeItem('aegis_token');
       setErr(''); setAuthed(true);
     } catch (e: any) { setErr(e.message); }
   }
@@ -126,7 +126,7 @@ function App() {
       <header>
         <div className={`orb small ${state}`} />
         <div><h1>AEGIS</h1><small>{state} · {online ? 'online' : 'offline'}</small></div>
-        <button className="ghost" onClick={async () => { await api.revoke().catch(() => {}); localStorage.removeItem('aegis_token'); setAuthed(false); }}>Logout</button>
+        <button className="ghost" onClick={async () => { await api.revoke().catch(() => {}); sessionStorage.removeItem('aegis_token'); localStorage.removeItem('aegis_token'); setAuthed(false); }}>Logout</button>
       </header>
       {tab === 'home' && <section><h2>How can I help?</h2><textarea value={msg} onChange={(e) => { setMsg(e.target.value); setState('listening'); }} placeholder="Ask AEGIS…" /><button onClick={send}>Send</button></section>}
       {tab === 'chat' && <section><h2>Conversations</h2>{items.map((i) => <article key={i.id}>{i.title || 'Conversation'} · {i.message_count} messages</article>)}</section>}
