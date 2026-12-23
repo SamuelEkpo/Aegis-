@@ -182,6 +182,14 @@ class _BaseAdapter:
     def configured(self) -> bool:
         return bool(self.api_key)
 
+    def http_timeout(self) -> httpx.Timeout:
+        """Long read budget (slow first token / generation), short
+        connect/write/pool so dead endpoints still fail fast."""
+        return httpx.Timeout(connect=min(10.0, self.timeout),
+                             read=self.timeout,
+                             write=min(30.0, self.timeout),
+                             pool=min(10.0, self.timeout))
+
     def status(self, health="unknown", failures=0, avg_latency_ms=None):
         return ProviderStatus(self.name, self.model, self.configured,
                               "configured" if self.configured else "unconfigured",
@@ -204,9 +212,15 @@ class NvidiaNimAdapter(_BaseAdapter):
 
     def _payload(self, messages, tools, stream, temperature, max_tokens):
         payload = {"model": self.model, "messages": prepare_context(messages),
-                   "temperature": temperature, "stream": stream}
-        if max_tokens:
-            payload["max_tokens"] = max_tokens
+                   "temperature": temperature, "stream": stream,
+                   # Reasoning tokens count toward this cap on GLM.
+                   "max_tokens": max_tokens or settings.provider_max_tokens}
+        # GLM-5.3-Flash thinking is always on and reasoning_effort
+        # defaults to "max" upstream, which timed out ordinary chat at
+        # the old 30s budget. Default "low" (config); omit when blank.
+        effort = (settings.nvidia_reasoning_effort or "").strip().lower()
+        if effort:
+            payload["reasoning_effort"] = effort
         specs = _validate_tools(tools)
         if specs:
             payload["tools"] = [{"type": "function", "function": s} for s in specs]
@@ -222,7 +236,7 @@ class NvidiaNimAdapter(_BaseAdapter):
             raise ProviderError("nvidia_nim not configured")
         started = time.monotonic()
         try:
-            with httpx.Client(timeout=self.timeout, transport=self.transport) as c:
+            with httpx.Client(timeout=self.http_timeout(), transport=self.transport) as c:
                 r = c.post(f"{self.base_url}/chat/completions", headers=self._headers(),
                            json=self._payload(messages, tools, False, temperature, max_tokens))
                 r.raise_for_status()
@@ -260,7 +274,7 @@ class NvidiaNimAdapter(_BaseAdapter):
         if not self.configured:
             raise ProviderError("nvidia_nim not configured")
         try:
-            with httpx.Client(timeout=self.timeout, transport=self.transport) as c:
+            with httpx.Client(timeout=self.http_timeout(), transport=self.transport) as c:
                 with c.stream("POST", f"{self.base_url}/chat/completions",
                               headers=self._headers(),
                               json=self._payload(messages, tools, True, temperature, max_tokens)) as r:
@@ -334,9 +348,9 @@ class GeminiAdapter(_BaseAdapter):
                                  "parts": [{"text": m["content"]}]})
         if not contents:
             raise ProviderError("no messages to send")
-        payload = {"contents": contents, "generationConfig": {"temperature": temperature}}
-        if max_tokens:
-            payload["generationConfig"]["maxOutputTokens"] = max_tokens
+        payload = {"contents": contents, "generationConfig": {
+            "temperature": temperature,
+            "maxOutputTokens": max_tokens or settings.provider_max_tokens}}
         if system:
             payload["systemInstruction"] = {"parts": [{"text": "\n".join(system)}]}
         specs = _validate_tools(tools)
@@ -372,7 +386,7 @@ class GeminiAdapter(_BaseAdapter):
             raise ProviderError("gemini not configured")
         started = time.monotonic()
         try:
-            with httpx.Client(timeout=self.timeout, transport=self.transport) as c:
+            with httpx.Client(timeout=self.http_timeout(), transport=self.transport) as c:
                 r = c.post(f"{self.base_url}/models/{self.model}:generateContent",
                            headers=self._headers(),
                            json=self._payload(messages, tools, temperature, max_tokens))
@@ -397,7 +411,7 @@ class GeminiAdapter(_BaseAdapter):
         if not self.configured:
             raise ProviderError("gemini not configured")
         try:
-            with httpx.Client(timeout=self.timeout, transport=self.transport) as c:
+            with httpx.Client(timeout=self.http_timeout(), transport=self.transport) as c:
                 with c.stream("POST",
                               f"{self.base_url}/models/{self.model}:streamGenerateContent?alt=sse",
                               headers=self._headers(),

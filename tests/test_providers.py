@@ -32,6 +32,38 @@ def test_nvidia_adapter_mocked():
     assert (r.provider, r.content) == ("nvidia_nim", "hi from glm")
 
 
+def test_nvidia_payload_low_reasoning_and_token_cap():
+    # GLM-5.3-Flash: thinking always on, reasoning_effort defaults to
+    # "max" upstream and timed out chat. Payload must pin it low and
+    # cap generation (reasoning tokens count toward max_tokens).
+    seen = {}
+
+    def handler(request):
+        import json
+        seen.update(json.loads(request.content))
+        return httpx.Response(200, json={
+            "model": "z-ai/glm-5.3-flash",
+            "choices": [{"message": {"content": "ok"}}]})
+
+    a = NvidiaNimAdapter(api_key="test-nvidia-key",
+                         transport=httpx.MockTransport(handler))
+    assert a.complete(MSGS).content == "ok"
+    assert seen["reasoning_effort"] == "low"
+    assert seen["max_tokens"] == 2048
+
+
+def test_provider_timeout_budget():
+    # Regression: 30s scalar timeout killed slow GLM first tokens and
+    # opened the circuit breaker. Read budget must be long, connect short.
+    from core.config import settings
+    assert settings.provider_timeout_seconds >= 120
+    a = NvidiaNimAdapter(api_key="test-nvidia-key")
+    t = a.http_timeout()
+    assert t.read == settings.provider_timeout_seconds
+    assert t.connect <= 10
+    assert t.write <= 30
+
+
 def test_gemini_adapter_mocked():
     a = GeminiAdapter(api_key="test-gemini-key",
                       transport=httpx.MockTransport(gemini_ok))

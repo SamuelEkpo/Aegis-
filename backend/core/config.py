@@ -38,7 +38,19 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     default_model_provider: str = "nvidia_nim"
-    provider_timeout_seconds: float = 30.0
+    # GLM-5.3-Flash thinking is always on and first-token latency on the
+    # hosted NVIDIA endpoint regularly exceeds 30s (live timeouts +
+    # circuit-open, 23 Dec 2026). 180s read budget; connect/write stay
+    # short in the gateway. Override with PROVIDER_TIMEOUT_SECONDS.
+    provider_timeout_seconds: float = 180.0
+    # Default generation cap when caller passes none. Reasoning tokens
+    # count toward max_tokens on GLM, so leave headroom over NVIDIA's
+    # 1024 default or replies can be spent entirely on thinking.
+    provider_max_tokens: int = 2048
+    # GLM reasoning_effort defaults to "max" upstream — the main timeout
+    # driver for ordinary chat. "low" keeps latency sane; set
+    # NVIDIA_REASONING_EFFORT=high|max for deeper reasoning, "" to omit.
+    nvidia_reasoning_effort: str = "low"
     # Phase 2 intelligence gateway
     provider_max_context_chars: int = 48000
     provider_circuit_failure_threshold: int = 3
@@ -95,6 +107,21 @@ class Settings(BaseSettings):
     @classmethod
     def _strip_provider_keys(cls, v):
         return v.strip().strip('"').strip("'") if isinstance(v, str) else v
+
+    @field_validator("provider_timeout_seconds")
+    @classmethod
+    def _provider_timeout_bounds(cls, v: float) -> float:
+        if not 5 <= v <= 600:
+            raise ValueError("PROVIDER_TIMEOUT_SECONDS must be between 5 and 600")
+        return v
+
+    @field_validator("nvidia_reasoning_effort", mode="before")
+    @classmethod
+    def _reasoning_effort_valid(cls, v):
+        v = (v or "").strip().lower() if isinstance(v, str) else v
+        if v not in ("", "low", "high", "max"):
+            raise ValueError("NVIDIA_REASONING_EFFORT must be low, high, max or empty")
+        return v
 
     @field_validator("jwt_secret")
     @classmethod
