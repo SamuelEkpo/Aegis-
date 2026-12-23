@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     # Application
     app_name: str = "AEGIS"
     app_env: str = "development"
-    app_version: str = "0.1.0"
+    app_version: str = "2.0.0-rc1"
 
     # Server
     api_host: str = "127.0.0.1"
@@ -76,6 +76,20 @@ class Settings(BaseSettings):
     auth_cookie_name: str = "aegis_refresh"
     auth_cookie_samesite: str = "lax"
     auth_cookie_secure: bool = True
+    # Phase 8: designated backend platform (Samuel, 23 Dec 2026: "Use
+    # Rizzbase for backend"). Rizzbase Cloud is roadmap (1 Jan 2027) and
+    # no SDK/backend docs/org access have been delivered by Paul Adamu
+    # yet, so this is config + adapter interface ONLY: feature-flagged
+    # OFF, status not_configured, no invented endpoints. The existing
+    # FastAPI backend (Railway interim) remains the runnable backend.
+    backend_platform_designated: str = "rizzbase"
+    backend_platform_active: str = "fastapi_railway_interim"
+    rizzbase_enabled: bool = False
+    rizzbase_base_url: str = ""
+    rizzbase_project_id: str = ""
+    rizzbase_api_key: str = ""
+    rizzbase_environment: str = "development"
+    max_request_body_bytes: int = 8 * 1024 * 1024
 
     @field_validator("nvidia_nim_api_key", "gemini_api_key", mode="before")
     @classmethod

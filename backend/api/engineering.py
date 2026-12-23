@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 
 from api.deps import CurrentUserDep, SessionDep
@@ -76,10 +76,12 @@ def create_project(body: ProjectCreate, session: SessionDep,
 
 
 @router.get("/projects")
-def list_projects(session: SessionDep, current_user: CurrentUserDep):
+def list_projects(session: SessionDep, current_user: CurrentUserDep,
+                  limit: int = Query(50, ge=1, le=200),
+                  offset: int = Query(0, ge=0, le=100000)):
     rows = session.execute(select(Project).where(
         Project.user_id == current_user.id)
-        .order_by(Project.created_at.desc())).scalars().all()
+        .order_by(Project.created_at.desc()).limit(limit).offset(offset)).scalars().all()
     return [_pub(p) for p in rows]
 
 
@@ -257,11 +259,13 @@ def create_note(project_id: uuid.UUID, body: ProjectNoteCreate,
 
 @router.get("/projects/{project_id}/notes")
 def list_notes(project_id: uuid.UUID, session: SessionDep,
-               current_user: CurrentUserDep):
+               current_user: CurrentUserDep,
+               limit: int = Query(50, ge=1, le=200),
+               offset: int = Query(0, ge=0, le=100000)):
     p = _get(session, current_user, project_id)
     rows = session.execute(select(ProjectNote).where(
         ProjectNote.project_id == p.id)
-        .order_by(ProjectNote.created_at.desc())).scalars().all()
+        .order_by(ProjectNote.created_at.desc()).limit(limit).offset(offset)).scalars().all()
     return [_note_pub(n) for n in rows]
 
 
@@ -310,13 +314,15 @@ def _finding_pub(f: SentinelFinding) -> dict:
 
 @router.get("/projects/{project_id}/findings")
 def list_findings(project_id: uuid.UUID, session: SessionDep,
-                  current_user: CurrentUserDep):
+                  current_user: CurrentUserDep,
+                  limit: int = Query(100, ge=1, le=500),
+                  offset: int = Query(0, ge=0, le=100000)):
     p = _get(session, current_user, project_id)
     rows = session.execute(select(SentinelFinding).where(
         SentinelFinding.project_id == p.id)).scalars().all()
     order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
     rows.sort(key=lambda f: (order.get(f.severity, 4), f.file, f.line))
-    return [_finding_pub(f) for f in rows]
+    return [_finding_pub(f) for f in rows[offset:offset + limit]]
 
 
 @router.patch("/projects/{project_id}/findings/{finding_id}")

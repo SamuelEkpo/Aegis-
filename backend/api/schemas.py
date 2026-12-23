@@ -10,7 +10,7 @@ from pydantic.config import ConfigDict
 
 class UserCreate(BaseModel):
     email: str = Field(..., min_length=1, max_length=255, description="User email")
-    password: str = Field(..., min_length=8, description="Password, min 8 chars")
+    password: str = Field(..., min_length=8, max_length=256, description="Password, min 8 chars")
     display_name: Optional[str] = Field(None, max_length=128, description="Display name")
     device_label: Optional[str] = Field(None, max_length=128)
     platform: Optional[str] = Field(None, max_length=64)
@@ -79,8 +79,8 @@ class ConversationPublic(BaseModel):
 
 class MessageCreate(BaseModel):
     role: str = "user"
-    content: Optional[str] = None
-    message: Optional[str] = None
+    content: Optional[str] = Field(None, max_length=32000)
+    message: Optional[str] = Field(None, max_length=32000)
     conversation_id: Optional[str] = None
     provider: Optional[str] = None
     model: Optional[str] = None
@@ -142,9 +142,9 @@ class PlanStep(BaseModel):
 
 class AgentTaskCreate(BaseModel):
     title: str = Field(..., max_length=255, description="Task title")
-    description: Optional[str] = Field(None, description="Task description")
+    description: Optional[str] = Field(None, max_length=10000, description="Task description")
     risk_level: int = Field(0, ge=0, le=5, description="Risk level 0-5")
-    steps: List[PlanStep] = Field(default_factory=list)
+    steps: List[PlanStep] = Field(default_factory=list, max_length=100)
     acceptance_criteria: List[dict] = Field(default_factory=list)
     alternatives: List[dict] = Field(default_factory=list)  # multi-path record
     selected_approach: Optional[str] = Field(None, max_length=255)

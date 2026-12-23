@@ -3,7 +3,7 @@
 **Autonomous Executive & General Intelligence System**
 **Direction (2.0): AI Engineering Operating System — phone/web first. No Windows client.**
 
-Status: **v0.4.0 PWA live on `main`; AEGIS 2.0 Phases 0–7 on branch `aegis-v2` (not deployed).**
+Status: **PWA live on `main`; AEGIS 2.0 Phases 0–8 complete on branch `aegis-v2` at `2.0.0-rc1` (not deployed). Backend platform designated: Rizzbase (Samuel, 23 Dec 2026) — adapter stub, not_configured, gated on SDK/docs/org access from Paul Adamu; FastAPI/Railway is the active interim backend (`docs/v2/22_PHASE8_PRODUCTION_READINESS.md`).**
 This README supersedes the Milestone 0 text that claimed "no application code yet" — that was false at main `95f9d15`.
 
 ## What exists today (verified in repo, 23 Dec 2026)
@@ -51,7 +51,7 @@ This README supersedes the Milestone 0 text that claimed "no application code ye
   task/status; approval by voice refused, wake word not implemented);
   on-demand proactive checks into the notification inbox (no daemon)
   (`docs/v2/21_PHASE7_SPECIALISTS.md`).
-- React/Vite installable PWA (`frontend/`, v0.4.0): https://aegis-ebon-psi.vercel.app
+- React/Vite installable PWA (`frontend/`, v2.0.0-rc1 on aegis-v2): https://aegis-ebon-psi.vercel.app
   Google sign-in proven on Samuel's Galaxy A32 (23 Dec 2026); persistent session, conversation
   continuity, manual voice (SpeechRecognition/TTS). Refresh token is JS-readable in localStorage — known residual risk.
 - Android Kotlin/Compose shell (`android/`): manual activation, SpeechRecognizer/TTS, encrypted token

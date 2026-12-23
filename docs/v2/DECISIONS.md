@@ -25,3 +25,15 @@
   by gateway), capability/health routing + circuit breaker, usage accounting,
   redaction/context budget, benchmark harness. Detail: `16_PHASE2_INTELLIGENCE_GATEWAY.md`.
   Live provider reply still unproven (Railway key re-paste pending). No Windows.
+- 2026-12-23 Backend platform: Samuel directed "Use Rizzbase for backend."
+  Rizzbase (ADITH sibling, Paul Adamu founder; Rizzbase Cloud roadmap
+  1 Jan 2027) is the designated backend platform in config/docs/deployment
+  plan, behind a feature-flagged-off adapter interface
+  (`backend/core/backend_provider.py`, RIZZBASE_* env vars, status
+  not_configured). No live integration claimed and no endpoints invented:
+  conversion is gated on Paul delivering SDK/backend docs/org access, per
+  Samuel's recorded position. FastAPI on Railway remains the active
+  interim backend; Vercel hosts the PWA. Migration runbook:
+  `22_PHASE8_PRODUCTION_READINESS.md`. No Windows.
+- 2026-12-23 Phase 8 production readiness (final phase) implemented on
+  aegis-v2, version 2.0.0-rc1, not deployed. Google verification next.

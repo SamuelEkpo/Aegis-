@@ -2,7 +2,7 @@ import json
 import uuid
 from typing import List
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 
@@ -16,8 +16,8 @@ router = APIRouter(tags=["assistant"])
 
 
 def _pub(c, session, result=None):
-    n = len(session.execute(
-        select(Message).where(Message.conversation_id == c.id)).scalars().all())
+    n = session.execute(select(func.count(Message.id)).where(
+        Message.conversation_id == c.id)).scalar_one()
     d = {"id": str(c.id), "user_id": str(c.user_id), "title": c.title,
          "created_at": c.created_at, "updated_at": c.updated_at,
          "message_count": n, "assistant_message": None,
@@ -66,8 +66,9 @@ def _conversation(session, message_in, current_user):
 
 
 def _history(session, c, message_in):
-    history = session.execute(select(Message).where(
-        Message.conversation_id == c.id).order_by(Message.created_at)).scalars().all()
+    history = list(reversed(session.execute(select(Message).where(
+        Message.conversation_id == c.id).order_by(Message.created_at.desc())
+        .limit(200)).scalars().all()))
     messages = [{"role": m.role, "content": m.content} for m in history]
     messages.append({"role": "user", "content": message_in.content})
     return messages
@@ -194,9 +195,12 @@ def chat_stream(message_in: MessageCreate, session: SessionDep,
 
 
 @router.get("/conversations", response_model=List[ConversationPublic])
-def list_conversations(session: SessionDep, current_user: CurrentUserDep):
+def list_conversations(session: SessionDep, current_user: CurrentUserDep,
+                       limit: int = Query(50, ge=1, le=200),
+                       offset: int = Query(0, ge=0, le=100000)):
     return [_pub(c, session) for c in session.execute(select(Conversation).where(
-        Conversation.user_id == current_user.id)).scalars().all()]
+        Conversation.user_id == current_user.id)
+        .order_by(Conversation.updated_at.desc()).limit(limit).offset(offset)).scalars().all()]
 
 
 @router.get("/chat/{conversation_id}", response_model=ConversationPublic)

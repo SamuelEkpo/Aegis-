@@ -2,7 +2,7 @@
 -> verify. Owner-scoped throughout."""
 import uuid
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 from typing import List
 from db.models import AgentTask, TaskStep
@@ -49,9 +49,12 @@ def create_task(task_in: AgentTaskCreate, session: SessionDep, current_user: Cur
 
 @router.get("/tasks", response_model=List[AgentTaskCreateResponse])
 @router.get("/tasks/", response_model=List[AgentTaskCreateResponse], include_in_schema=False)
-def list_tasks(session: SessionDep, current_user: CurrentUserDep):
+def list_tasks(session: SessionDep, current_user: CurrentUserDep,
+               limit: int = Query(50, ge=1, le=200),
+               offset: int = Query(0, ge=0, le=100000)):
     return [_pub(t) for t in session.execute(select(AgentTask).where(
-        AgentTask.user_id == current_user.id)).scalars().all()]
+        AgentTask.user_id == current_user.id)
+        .order_by(AgentTask.created_at.desc()).limit(limit).offset(offset)).scalars().all()]
 
 @router.get("/tasks/{task_id}", response_model=AgentTaskPublic)
 def get_task(task_id: uuid.UUID, session: SessionDep, current_user: CurrentUserDep):

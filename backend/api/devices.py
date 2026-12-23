@@ -166,10 +166,12 @@ def register_device(body: DeviceRegister, session: SessionDep,
 
 @router.get("")
 @router.get("/", include_in_schema=False)
-def list_devices(session: SessionDep, current_user: CurrentUserDep):
+def list_devices(session: SessionDep, current_user: CurrentUserDep,
+                 limit: int = Query(50, ge=1, le=200),
+                 offset: int = Query(0, ge=0, le=100000)):
     rows = session.execute(select(Device).where(
         Device.user_id == current_user.id)
-        .order_by(Device.created_at)).scalars().all()
+        .order_by(Device.created_at).limit(limit).offset(offset)).scalars().all()
     return [_device_pub(d) for d in rows]
 
 

@@ -4,7 +4,7 @@ open_application returns a queued device action - honest: server cannot open pho
 import hashlib, json, os, platform, shutil, time, uuid
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from core.config import settings
 from sqlalchemy import select, update
@@ -119,10 +119,11 @@ def _get_approval(session,user,approval_id):
     return rec
 
 @router.get("/approvals")
-def list_approvals(session:SessionDep,current_user:CurrentUserDep):
+def list_approvals(session:SessionDep,current_user:CurrentUserDep,
+                   limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0,le=100000)):
     rows=session.execute(select(ApprovalRequest).where(
         ApprovalRequest.user_id==current_user.id,ApprovalRequest.status=="pending")
-        .order_by(ApprovalRequest.created_at.desc())).scalars().all()
+        .order_by(ApprovalRequest.created_at.desc()).limit(limit).offset(offset)).scalars().all()
     return {"approvals":[{"approval_id":str(r.id),"tool":r.tool,"arguments":r.arguments,
         "risk_level":r.risk_level,"status":r.status,"expires_at":r.expires_at.isoformat()} for r in rows]}
 

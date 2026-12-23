@@ -5,7 +5,7 @@ import './style.css';
 
 declare global { interface Window { google?: any; webkitSpeechRecognition?: any; SpeechRecognition?: any } }
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '197397806274-kkoenbjd8cjr8ds8h394n4ilqg1f962e.apps.googleusercontent.com';
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '2.0.0-rc1';
 
 // PWA: register the service worker (production build only) and check for a
 // newer shell on every launch so the installed app picks up updates.

@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select, update
 
@@ -178,11 +178,13 @@ def revoke(session: SessionDep, current_user: CurrentUserDep, response: Response
 
 
 @router.get("/sessions")
-def list_sessions(session: SessionDep, current_user: CurrentUserDep):
+def list_sessions(session: SessionDep, current_user: CurrentUserDep,
+                  limit: int = Query(50, ge=1, le=200),
+                  offset: int = Query(0, ge=0, le=100000)):
     rows = session.execute(select(UserSession).where(
         UserSession.user_id == current_user.id,
         UserSession.revoked_at.is_(None))
-        .order_by(UserSession.created_at.desc())).scalars().all()
+        .order_by(UserSession.created_at.desc()).limit(limit).offset(offset)).scalars().all()
     current = str(getattr(current_user, "_session_id", ""))
     return {"sessions": [{
         "session_id": str(r.id), "device_label": r.device_label,

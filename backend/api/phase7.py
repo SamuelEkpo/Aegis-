@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -404,10 +404,12 @@ def register_mcp_server(body: McpServerCreate, session: SessionDep,
 
 
 @mcp_router.get("/servers")
-def list_mcp_servers(session: SessionDep, current_user: CurrentUserDep):
+def list_mcp_servers(session: SessionDep, current_user: CurrentUserDep,
+                     limit: int = Query(50, ge=1, le=200),
+                     offset: int = Query(0, ge=0, le=100000)):
     rows = session.execute(select(McpServer).where(
         McpServer.user_id == current_user.id)
-        .order_by(McpServer.created_at.desc())).scalars().all()
+        .order_by(McpServer.created_at.desc()).limit(limit).offset(offset)).scalars().all()
     return {"servers": [_server_pub(s) for s in rows]}
 
 
@@ -514,10 +516,12 @@ def create_a2a(body: A2aCreate, session: SessionDep,
 
 
 @a2a_router.get("/delegations")
-def list_a2a(session: SessionDep, current_user: CurrentUserDep):
+def list_a2a(session: SessionDep, current_user: CurrentUserDep,
+             limit: int = Query(50, ge=1, le=200),
+             offset: int = Query(0, ge=0, le=100000)):
     rows = session.execute(select(A2aDelegationRequest).where(
         A2aDelegationRequest.user_id == current_user.id)
-        .order_by(A2aDelegationRequest.created_at.desc())).scalars().all()
+        .order_by(A2aDelegationRequest.created_at.desc()).limit(limit).offset(offset)).scalars().all()
     return {"delegations": [_a2a_pub(r) for r in rows],
             "federation_status": "planned_partial"}
 
@@ -734,12 +738,14 @@ def run_simulation(project_id: uuid.UUID, body: SimulationRequest,
 
 @simulation_router.get("/projects/{project_id}/runs")
 def list_simulations(project_id: uuid.UUID, session: SessionDep,
-                     current_user: CurrentUserDep):
+                     current_user: CurrentUserDep,
+                     limit: int = Query(50, ge=1, le=200),
+                     offset: int = Query(0, ge=0, le=100000)):
     p = _get_project(session, current_user, project_id)
     rows = session.execute(select(SimulationRun).where(
         SimulationRun.project_id == p.id,
         SimulationRun.user_id == current_user.id)
-        .order_by(SimulationRun.created_at.desc())).scalars().all()
+        .order_by(SimulationRun.created_at.desc()).limit(limit).offset(offset)).scalars().all()
     return {"runs": [{"id": str(r.id), "kind": r.kind, "status": r.status,
                       "changes": r.changes, "created_at": r.created_at}
                      for r in rows]}
