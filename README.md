@@ -1,42 +1,40 @@
 # AEGIS
 
 **Autonomous Executive & General Intelligence System**
+**Direction (2.0): AI Engineering Operating System — phone/web first. No Windows client.**
 
-**Status:** Draft (Milestone 0) — repository and engineering documentation foundation. No application code yet; nothing here is a working assistant.
+Status: **v0.4.0 PWA live; AEGIS 2.0 Phase 0 (audit + specification reset) on branch `aegis-v2`.**
+This README supersedes the Milestone 0 text that claimed "no application code yet" — that was false at main `95f9d15`.
 
-AEGIS is a planned cross-platform personal AI assistant and autonomous agent for Android and Windows, working offline and online, with direct device access under explicit permission boundaries and approval before sensitive actions. Tagline (planned): *Your Intelligence. Your Devices. Your Command.*
+## What exists today (verified in repo, 23 Dec 2026)
+- FastAPI backend (`backend/`): auth (password + Google), rotating refresh, conversations/chat,
+  tasks (create/list/cancel), devices, 8 allowlisted tools with server-side approval records, audit events,
+  rate limiting, security headers, Alembic migrations, Railway deploy config.
+- Provider gateway (`backend/providers/gateway.py`): NVIDIA NIM `z-ai/glm-5.3-flash` primary,
+  Gemini `gemini-2.5-flash` fallback, synchronous `complete()`, env-only keys, honest stored-only reply
+  when no provider is configured. **Live provider reply not yet proven** (Railway key value not detected).
+- React/Vite installable PWA (`frontend/`, v0.4.0): https://aegis-ebon-psi.vercel.app
+  Google sign-in proven on Samuel's Galaxy A32 (23 Dec 2026); persistent session, conversation
+  continuity, manual voice (SpeechRecognition/TTS). Refresh token is JS-readable in localStorage — known residual risk.
+- Android Kotlin/Compose shell (`android/`): manual activation, SpeechRecognizer/TTS, encrypted token
+  storage. APK crash-loop history; stable install/sign-in on A32 unconfirmed; CI debug SHA-1 unstable.
+- Backend: https://aegis-production-883ac6d3.up.railway.app (`/health` healthy, trial hosting).
 
-## Planned capabilities (not implemented)
+## What does NOT exist yet (specified, not implemented)
+Durable agent runtime (planner/executor/verifier/recovery), multi-agent delegation, long-term memory
+retrieval, MCP integrations, Project DNA, engineering workspace, streaming/structured tool calls,
+per-device sessions + httpOnly-cookie auth, always-on "Hey Aegis" wake word, cross-device sync.
 
-- Voice + text conversation, manual activation first, wake word ("Hey Aegis") later
-- Multi-model intelligence behind a provider gateway (first: NVIDIA NIM GLM-5.3-Flash + Google Gemini; OpenAI/Anthropic/Grok later)
-- Offline tier: local wake word, offline speech-to-text, Android TTS, local device intents
-- Agent runtime: planner, tool router, policy engine, executor, verifier, audit trail
-- Persistent, user-controlled memory and cross-device synchronisation
-- Android client (Kotlin/Jetpack Compose) and Windows client (Tauri/React + local Python agent)
+## Excluded
+**Windows/desktop client: removed.** Samuel has no laptop (21 Dec 2026, reconfirmed 23 Dec).
+`docs/WINDOWS_APPLICATION_SPECIFICATION.md` and `windows/` are superseded/deferred — do not build,
+plan, or claim them until Samuel explicitly restores that stage.
 
-## Repository structure
-
-```text
-aegis/
-├── CLAUDE.md            Project instructions for implementation agents
-├── README.md
-├── .gitignore
-├── .env.example         Placeholders only, never real secrets
-├── docs/                Specifications (Milestone 0, lean; deepened per milestone)
-│   └── reviews/         Architecture, security, release reviews
-├── backend/             Planned FastAPI backend (Sprint 01)
-├── android/             Planned Android client
-├── windows/             Planned Windows client + local agent
-├── shared/              Planned shared contracts/types
-├── scripts/             Planned developer scripts
-└── tests/               Planned test suites
-```
-
-## How to run
-
-Nothing to run yet. Sprint 01 (backend foundation) is the first runnable milestone; see `docs/IMPLEMENTATION_ROADMAP.md`.
+## AEGIS 2.0 specification package
+Authoritative: `docs/v2/` (00 audit → 12 roadmap). Older `docs/*.md` are historical unless `docs/v2`
+incorporates them. Implementation contract: `CLAUDE.md`.
 
 ## Governance
-
-Product owner: Samuel Amos Ekpo. Private repository first. Security baseline in `docs/SECURITY_ARCHITECTURE.md`; decisions in `docs/DECISION_LOG.md`; progress in `docs/DEVELOPMENT_LOG.md`.
+Product owner / final authority: Samuel Amos Ekpo. Controlled autonomy only: models propose
+structured actions; policy authorises; executor performs; verifier proves with evidence.
+Never claim proposed capabilities are implemented. Label Available / In development / Planned.
