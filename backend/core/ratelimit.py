@@ -1,4 +1,6 @@
-"""In-memory sliding-window rate limiting (single instance; use Redis when scaled)."""
+"""In-memory sliding-window rate limiting (single instance). Phase 1:
+bounded key table so IP-spraying cannot grow memory without limit.
+Shared/Redis limiting remains required before multi-instance scaling."""
 import time, threading
 from collections import defaultdict, deque
 from fastapi.responses import JSONResponse
@@ -16,6 +18,8 @@ class RateLimitMiddleware:
    if x: ip=x
   key=(ip,"auth" if path.startswith("/api/v1/auth/") else "api"); now=time.monotonic()
   with self.lock:
+   if len(self.hits)>10000:  # prune stale buckets, cap memory
+    for k in [k for k,v in self.hits.items() if not v or v[-1]<=now-60]: del self.hits[k]
    q=self.hits[key]
    while q and q[0]<=now-60: q.popleft()
    if len(q)>=limit:

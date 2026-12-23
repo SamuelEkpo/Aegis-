@@ -58,6 +58,15 @@ class Settings(BaseSettings):
     trust_proxy_headers: bool = False
     google_client_id: str = ""  # GOOGLE_CLIENT_ID (web client ID; Android uses it as serverClientId)
     approval_ttl_minutes: int = 10
+    # Phase 1: httpOnly refresh cookie. OFF by default until a same-site
+    # domain exists (PWA on Vercel, API on Railway = cross-site; enabling
+    # now would need SameSite=None + CSRF review). When on, /auth also
+    # sets the refresh token as an httpOnly cookie and /auth/refresh
+    # accepts it, so the PWA can stop keeping it in localStorage.
+    auth_cookie_enabled: bool = False
+    auth_cookie_name: str = "aegis_refresh"
+    auth_cookie_samesite: str = "lax"
+    auth_cookie_secure: bool = True
 
     @field_validator("nvidia_nim_api_key", "gemini_api_key", mode="before")
     @classmethod

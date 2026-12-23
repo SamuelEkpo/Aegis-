@@ -40,6 +40,7 @@ class User(Base):
     refresh_token_hash = Column(String(128), nullable=True)
     refresh_token_expires_at = Column(DateTime(timezone=True), nullable=True)
     prev_refresh_token_hash = Column(String(128), nullable=True)  # reuse detection
+    execution_halted = Column(Boolean, default=False, nullable=False)  # emergency stop
 
 
 class Device(Base):
@@ -232,6 +233,8 @@ class AuditEvent(Base):
     action = Column(Text, nullable=False)
     result = Column(String(32), nullable=False)  # e.g., "success", "failed", "blocked"
     metadata = Column(JSON, nullable=True)  # Additional context
+    prev_hash = Column(String(64), nullable=True)  # tamper-evident chain (Phase 1)
+    event_hash = Column(String(64), nullable=True, index=True)
     created_at = Column(
         DateTime(timezone=True), default=func.now(), nullable=False
     )
@@ -247,6 +250,7 @@ class ApprovalRequest(Base):
     __tablename__ = "approval_requests"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    session_id = Column(UUID(as_uuid=True), ForeignKey("user_sessions.id", ondelete="SET NULL"), nullable=True)
     tool = Column(String(128), nullable=False)
     arguments = Column(JSON, nullable=False)
     arguments_hash = Column(String(64), nullable=False)
@@ -256,3 +260,21 @@ class ApprovalRequest(Base):
     expires_at = Column(DateTime(timezone=True), nullable=False)
     decided_at = Column(DateTime(timezone=True), nullable=True)
     __table_args__ = (Index("ix_approval_requests_user_status", "user_id", "status"),)
+
+
+class UserSession(Base):
+    """Per-device session (Phase 1). Each sign-in is its own revocable
+    session; refresh rotation/reuse-revocation is scoped to this row, so
+    one device being compromised or signed out never kills the others."""
+    __tablename__ = "user_sessions"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    device_label = Column(String(128), nullable=True)   # e.g. "Galaxy A32", "Web PWA"
+    platform = Column(String(64), nullable=True)        # e.g. "android", "web"
+    refresh_token_hash = Column(String(128), nullable=True, index=True)
+    prev_refresh_token_hash = Column(String(128), nullable=True, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    last_used_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (Index("ix_user_sessions_user_id", "user_id"),)

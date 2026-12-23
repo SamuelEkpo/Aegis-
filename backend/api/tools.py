@@ -7,8 +7,10 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from core.config import settings
-from sqlalchemy import select
+from sqlalchemy import select, update
 from db.models import AuditEvent, AgentTask, ApprovalRequest
+from core.policy import decide_tool
+from core.audit import record_audit
 from api.deps import SessionDep, CurrentUserDep
 router=APIRouter(tags=["tools"])
 # risk 0-5; >=3 requires a server-side ApprovalRequest (bound user/tool/args,
@@ -31,7 +33,7 @@ def _safe(user,rel:str):
     if root!=p and root not in p.parents: raise HTTPException(403,"Path outside authorized root")
     return p
 def _audit(session,user,tool,result):
-    session.add(AuditEvent(user_id=user.id,event_type="tool_execution",action=tool,result=result,metadata={"tool":tool})); session.commit()
+    record_audit(session,user.id,"tool_execution",tool,result,{"tool":tool})
 @router.get("")
 def list_tools(current_user:CurrentUserDep):
     return {"tools":[{"name":k,"risk_level":v,"approval_required":v>=3} for k,v in TOOLS.items()]}
@@ -84,8 +86,12 @@ def _run_tool(tool,a,session,current_user):
 def execute(req:ToolRequest,session:SessionDep,current_user:CurrentUserDep):
     if req.tool not in TOOLS: raise HTTPException(403,"Tool not allowlisted")
     risk=TOOLS[req.tool]
-    if risk>=3:
-        rec=ApprovalRequest(user_id=current_user.id,tool=req.tool,arguments=req.arguments,
+    decision=decide_tool(req.tool,risk,execution_halted=bool(getattr(current_user,"execution_halted",False)))
+    if decision.outcome in ("halted","blocked"):
+        _audit(session,current_user,req.tool,decision.outcome)
+        raise HTTPException(423 if decision.outcome=="halted" else 403,decision.reason)
+    if decision.outcome=="approval_required":
+        rec=ApprovalRequest(user_id=current_user.id,session_id=getattr(current_user,"_session_id",None),tool=req.tool,arguments=req.arguments,
             arguments_hash=_args_hash(req.arguments),risk_level=risk,status="pending",
             expires_at=datetime.now(timezone.utc)+timedelta(minutes=settings.approval_ttl_minutes))
         session.add(rec); session.commit(); session.refresh(rec)
@@ -119,7 +125,14 @@ def approve(approval_id:str,session:SessionDep,current_user:CurrentUserDep):
     rec=_get_approval(session,current_user,approval_id)
     if rec.status!="pending": raise HTTPException(409,f"Approval is {rec.status}")
     if _args_hash(rec.arguments)!=rec.arguments_hash: raise HTTPException(409,"Approval arguments tampered")
-    rec.status="executed"; rec.decided_at=datetime.now(timezone.utc); session.add(rec); session.commit()
+    if getattr(current_user,"execution_halted",False):
+        raise HTTPException(423,"Emergency stop is active for this account")
+    # Atomic claim: only one concurrent approve can win pending->executed.
+    claimed=session.execute(update(ApprovalRequest).where(
+        ApprovalRequest.id==rec.id,ApprovalRequest.status=="pending")
+        .values(status="executed",decided_at=datetime.now(timezone.utc)))
+    session.commit()
+    if claimed.rowcount!=1: raise HTTPException(409,"Approval already decided")
     _audit(session,current_user,rec.tool,"approved")
     return _run_tool(rec.tool,dict(rec.arguments),session,current_user)
 
@@ -130,3 +143,23 @@ def deny(approval_id:str,session:SessionDep,current_user:CurrentUserDep):
     rec.status="denied"; rec.decided_at=datetime.now(timezone.utc); session.add(rec); session.commit()
     _audit(session,current_user,rec.tool,"denied")
     return {"status":"denied","approval_id":str(rec.id),"executed":False}
+
+
+@router.post("/emergency-stop")
+def emergency_stop(session:SessionDep,current_user:CurrentUserDep):
+    """Halt all tool execution for this account until resumed."""
+    current_user.execution_halted=True; session.add(current_user)
+    record_audit(session,current_user.id,"governance","emergency_stop","success",{},commit=False)
+    session.commit()
+    return {"execution_halted":True}
+
+@router.post("/emergency-stop/resume")
+def emergency_resume(session:SessionDep,current_user:CurrentUserDep):
+    current_user.execution_halted=False; session.add(current_user)
+    record_audit(session,current_user.id,"governance","emergency_stop_resumed","success",{},commit=False)
+    session.commit()
+    return {"execution_halted":False}
+
+@router.get("/emergency-stop")
+def emergency_status(current_user:CurrentUserDep):
+    return {"execution_halted":bool(getattr(current_user,"execution_halted",False))}

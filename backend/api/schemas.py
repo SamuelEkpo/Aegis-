@@ -11,6 +11,8 @@ class UserCreate(BaseModel):
     email: str = Field(..., min_length=1, max_length=255, description="User email")
     password: str = Field(..., min_length=8, description="Password, min 8 chars")
     display_name: Optional[str] = Field(None, max_length=128, description="Display name")
+    device_label: Optional[str] = Field(None, max_length=128)
+    platform: Optional[str] = Field(None, max_length=64)
 
     @field_validator("email")
     @classmethod
@@ -22,10 +24,14 @@ class UserCreate(BaseModel):
 
 class GoogleLogin(BaseModel):
     id_token: str = Field(..., min_length=10, description="Google ID token from GIS / Credential Manager")
+    device_label: Optional[str] = Field(None, max_length=128)
+    platform: Optional[str] = Field(None, max_length=64)
 
 class UserLogin(BaseModel):
     email: str = Field(..., min_length=1, max_length=255, description="User email")
     password: str = Field(..., min_length=1, description="Password")
+    device_label: Optional[str] = Field(None, max_length=128)
+    platform: Optional[str] = Field(None, max_length=64)
 
 
 class UserPublic(BaseModel):
@@ -43,6 +49,7 @@ class Token(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     expires_in: int
+    session_id: Optional[str] = None
 
 
 # --- Conversation ---

@@ -77,6 +77,8 @@ function App() {
   const [replyMeta, setReplyMeta] = useState('');
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<any[]>([]);
+  const [sessions, setSessions] = useState<any[]>([]);
+  const [halted, setHalted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [providers, setProviders] = useState<any[] | null>(null);
   const [speak, setSpeak] = useState(false);
@@ -123,7 +125,7 @@ function App() {
   async function load() {
     try {
       if (tab === 'tasks') setItems(await api.tasks());
-      else if (tab === 'devices') setItems(await api.devices());
+      else if (tab === 'devices') { setItems(await api.devices()); setSessions((await api.sessions()).sessions); setHalted((await api.emergencyStatus()).execution_halted); }
       else if (tab === 'chat') setItems(await api.conversations());
       else if (tab === 'approvals') setApprovals((await api.approvals()).approvals);
     } catch (e: any) {
@@ -239,7 +241,18 @@ function App() {
       </section>}
       {tab === 'chat' && <section><h2>Conversations</h2>{items.length === 0 && <p className="hint">No conversations yet.</p>}{items.map((i) => <article key={i.id} onClick={() => { setConversationId(i.id); setTab('home'); }}>{i.title || 'Conversation'} · {i.message_count} messages<br /><small>Tap to continue this conversation</small></article>)}</section>}
       {tab === 'tasks' && <section><h2>Tasks</h2><button onClick={async () => { try { await api.createTask('New task', 'Created from AEGIS frontend'); load(); } catch (e: any) { setErr(e.message); } }}>Create task</button>{items.map((i) => <article key={i.id}>{i.title} — {i.status} · risk {i.risk_level}</article>)}</section>}
-      {tab === 'devices' && <section><h2>Devices</h2><button onClick={async () => { try { await api.registerDevice(); load(); } catch (e: any) { setErr(e.message); } }}>Register this device</button>{items.map((i) => <article key={i.id}>{i.device_name} — {i.device_status}</article>)}</section>}
+      {tab === 'devices' && <section><h2>Devices &amp; sessions</h2>
+        <button onClick={async () => { try { await api.registerDevice(); load(); } catch (e: any) { setErr(e.message); } }}>Register this device</button>
+        {items.map((i) => <article key={i.id}>{i.device_name} — {i.device_status}</article>)}
+        <h3>Signed-in sessions</h3>
+        {sessions.map((x) => <article key={x.session_id}>{x.device_label || 'Unknown device'} · {x.platform || ''}{x.current ? ' · this device' : ''}
+          {!x.current && <button className="ghost" onClick={async () => { try { await api.revokeSession(x.session_id); load(); } catch (e: any) { setErr(e.message); } }}>Sign out</button>}</article>)}
+        <h3>Emergency stop</h3>
+        <p className="hint">{halted ? 'Tool execution is HALTED for your account.' : 'Tool execution is active.'}</p>
+        {halted
+          ? <button onClick={async () => { try { await api.emergencyResume(); load(); } catch (e: any) { setErr(e.message); } }}>Resume execution</button>
+          : <button onClick={async () => { try { await api.emergencyStop(); load(); } catch (e: any) { setErr(e.message); } }}>Halt all tool execution</button>}
+      </section>}
       {err && <p className="err">{err}</p>}
       <InstallButton />
       <ApiSettings onError={setErr} />

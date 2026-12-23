@@ -114,7 +114,12 @@ async function req<T>(path: string, opts: RequestInit = {}, retry = true): Promi
 }
 
 export const api = {
-  google: (id_token: string) => req<Token>('/api/v1/auth/google', { method: 'POST', body: JSON.stringify({ id_token }) }),
+  google: (id_token: string) => req<Token>('/api/v1/auth/google', { method: 'POST', body: JSON.stringify({ id_token, device_label: navigator.userAgent.slice(0, 60), platform: 'web' }) }),
+  sessions: () => req<any>('/api/v1/auth/sessions'),
+  revokeSession: (id: string) => req<void>(`/api/v1/auth/sessions/${id}`, { method: 'DELETE' }),
+  emergencyStop: () => req<any>('/api/v1/tools/emergency-stop', { method: 'POST' }),
+  emergencyResume: () => req<any>('/api/v1/tools/emergency-stop/resume', { method: 'POST' }),
+  emergencyStatus: () => req<any>('/api/v1/tools/emergency-stop'),
   revoke: () => req<void>('/api/v1/auth/revoke', { method: 'POST' }),
   chat: (content: string, conversationId?: string | null) =>
     req<any>('/api/v1/assistant/chat', { method: 'POST', body: JSON.stringify({ content, ...(conversationId ? { conversation_id: conversationId } : {}) }) }),

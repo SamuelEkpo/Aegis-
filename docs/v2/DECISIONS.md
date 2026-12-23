@@ -16,3 +16,7 @@
   data/observability, Definition of Done — all Planned. Windows/desktop/Tauri and
   IDE clients in the supplied text are deferred/excluded (web/phone only; Web
   Command Centre instead); supplied phases 0–9 reconciled onto `12_ROADMAP.md` 0–8.
+- 2026-12-23 Phase 1 secure core approved by Samuel ("Alright proceed"):
+  per-device sessions, policy engine, emergency stop, audit hash chain,
+  atomic approvals, opt-in httpOnly cookie (off until same-site domain).
+  Detail + evidence: `15_PHASE1_SECURE_CORE.md`. No Windows.
