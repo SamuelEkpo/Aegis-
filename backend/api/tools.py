@@ -134,7 +134,9 @@ def approve(approval_id:str,session:SessionDep,current_user:CurrentUserDep):
     session.commit()
     if claimed.rowcount!=1: raise HTTPException(409,"Approval already decided")
     _audit(session,current_user,rec.tool,"approved")
-    return _run_tool(rec.tool,dict(rec.arguments),session,current_user)
+    out=_run_tool(rec.tool,dict(rec.arguments),session,current_user)
+    rec.result=out; session.add(rec); session.commit()  # runtime resumes from this, never re-executes
+    return out
 
 @router.post("/approvals/{approval_id}/deny")
 def deny(approval_id:str,session:SessionDep,current_user:CurrentUserDep):

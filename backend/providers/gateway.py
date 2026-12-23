@@ -14,6 +14,7 @@ Keys from environment via core.config.Settings only. Never log keys.
 Adapters accept an httpx transport for mocked tests.
 """
 import json
+import threading
 import time
 from dataclasses import dataclass
 from typing import Iterable, Iterator, Optional
@@ -92,6 +93,10 @@ def _clean(messages: Iterable[dict]) -> list[dict]:
     out = []
     for m in messages:
         role = m.get("role") or "user"
+        if role not in ("system", "user", "assistant"):
+            raise ProviderError(f"invalid message role: {role}")
+        if not isinstance(m.get("content"), (str, type(None))):
+            raise ProviderError("message content must be text")
         content = (m.get("content") or "").strip()
         if content:
             out.append({"role": role, "content": content})
@@ -116,7 +121,17 @@ def prepare_context(messages, max_chars=None):
             break
         kept.append(m)
         used += len(m["content"])
-    return system + list(reversed(kept))
+    out = system + list(reversed(kept))
+    total = sum(len(m["content"]) for m in out)
+    marker = " […context trimmed…]"
+    while total > budget:  # hard cap: trim longest message, visibly
+        longest = max(out, key=lambda m: len(m["content"]))
+        if len(longest["content"]) <= len(marker):
+            break
+        excess = total - budget + len(marker)
+        longest["content"] = longest["content"][:max(0, len(longest["content"]) - excess)] + marker
+        total = sum(len(m["content"]) for m in out)
+    return out
 
 
 def _validate_tools(tools):
@@ -131,8 +146,10 @@ def _validate_tools(tools):
         if not name or not all(c.isalnum() or c in "_-" for c in name):
             raise ProviderError("invalid tool name")
         params = (fn or {}).get("parameters") or {"type": "object", "properties": {}}
-        if not isinstance(params, dict):
+        if not isinstance(params, dict) or params.get("type", "object") != "object":
             raise ProviderError("invalid tool parameters")
+        if any(o["name"] == name for o in out):
+            raise ProviderError(f"duplicate tool name: {name}")
         out.append({"name": name, "description": (fn or {}).get("description") or "",
                     "parameters": params})
     return out
@@ -225,9 +242,10 @@ class NvidiaNimAdapter(_BaseAdapter):
                 try:
                     args = json.loads(fn.get("arguments") or "{}")
                 except (ValueError, TypeError):
-                    args = {}
-                calls.append(ToolCall(tc.get("id") or "", fn.get("name") or "",
-                                      args if isinstance(args, dict) else {}))
+                    raise ProviderError("nvidia_nim returned malformed tool arguments") from None
+                if not isinstance(args, dict) or not fn.get("name"):
+                    raise ProviderError("nvidia_nim returned malformed tool call")
+                calls.append(ToolCall(tc.get("id") or "", fn.get("name") or "", args))
         except (KeyError, IndexError, AttributeError, TypeError):
             raise ProviderError("nvidia_nim returned no content") from None
         if not content and not calls:
@@ -247,6 +265,7 @@ class NvidiaNimAdapter(_BaseAdapter):
                               headers=self._headers(),
                               json=self._payload(messages, tools, True, temperature, max_tokens)) as r:
                     r.raise_for_status()
+                    pending = {}  # index -> [id, name, args_text]
                     for line in r.iter_lines():
                         if not line or not line.startswith("data:"):
                             continue
@@ -256,14 +275,34 @@ class NvidiaNimAdapter(_BaseAdapter):
                         try:
                             obj = json.loads(data)
                             choice = (obj.get("choices") or [{}])[0]
-                            delta = (choice.get("delta") or {}).get("content") or ""
+                            d = choice.get("delta") or {}
+                            delta = d.get("content") or ""
+                            for tc in d.get("tool_calls") or []:
+                                slot = pending.setdefault(tc.get("index", 0), ["", "", ""])
+                                if tc.get("id"): slot[0] = tc["id"]
+                                fn = tc.get("function") or {}
+                                if fn.get("name"): slot[1] = fn["name"]
+                                if fn.get("arguments"): slot[2] += fn["arguments"]
                             u = obj.get("usage") or {}
-                            yield StreamChunk(self.name, obj.get("model") or self.model, delta, (),
+                            calls = ()
+                            if choice.get("finish_reason") and pending:
+                                built = []
+                                for _i, (cid, cname, cargs) in sorted(pending.items()):
+                                    try: parsed = json.loads(cargs or "{}")
+                                    except ValueError:
+                                        raise ProviderError("nvidia_nim returned malformed tool arguments") from None
+                                    if not isinstance(parsed, dict) or not cname:
+                                        raise ProviderError("nvidia_nim returned malformed tool call")
+                                    built.append(ToolCall(cid, cname, parsed))
+                                calls = tuple(built); pending = {}
+                            yield StreamChunk(self.name, obj.get("model") or self.model, delta, calls,
                                               Usage(u.get("prompt_tokens"), u.get("completion_tokens"),
                                                     u.get("total_tokens")),
                                               choice.get("finish_reason"))
+                        except ProviderError:
+                            raise
                         except (ValueError, AttributeError, TypeError):
-                            continue
+                            raise ProviderError("nvidia_nim returned malformed stream chunk") from None
         except httpx.TimeoutException:
             raise ProviderError("nvidia_nim timed out") from None
         except httpx.HTTPError as e:
@@ -320,8 +359,9 @@ class GeminiAdapter(_BaseAdapter):
             fc = p.get("functionCall")
             if fc:
                 args = fc.get("args") or {}
-                calls.append(ToolCall(fc.get("id") or "", fc.get("name") or "",
-                                      args if isinstance(args, dict) else {}))
+                if not isinstance(args, dict) or not fc.get("name"):
+                    raise ProviderError("gemini returned malformed tool call")
+                calls.append(ToolCall(fc.get("id") or "", fc.get("name") or "", args))
         u = data.get("usageMetadata") or {}
         usage = Usage(u.get("promptTokenCount"), u.get("candidatesTokenCount"),
                       u.get("totalTokenCount"))
@@ -371,8 +411,10 @@ class GeminiAdapter(_BaseAdapter):
                             break
                         try:
                             content, calls, usage, finish = self._parse(json.loads(data), strip=False)
+                        except ProviderError:
+                            raise
                         except Exception:
-                            continue
+                            raise ProviderError("gemini returned malformed stream chunk") from None
                         yield StreamChunk(self.name, self.model, content, calls, usage, finish)
         except httpx.TimeoutException:
             raise ProviderError("gemini timed out") from None
@@ -400,11 +442,15 @@ class ModelGateway:
             default_provider or settings.default_model_provider or "nvidia_nim").lower()
         self._health = {a.name: _Health() for a in self.adapters}
         self._clock = clock or time.monotonic
+        self._lock = threading.Lock()
 
     def _circuit_open(self, name):
         return self._clock() < self._health[name].circuit_open_until
 
     def _record_success(self, name, latency_ms):
+        with self._lock:
+            return self._record_success_locked(name, latency_ms)
+    def _record_success_locked(self, name, latency_ms):
         h = self._health[name]
         h.consecutive_failures = 0
         h.successes += 1
@@ -414,6 +460,9 @@ class ModelGateway:
                                 else 0.7 * h.latency_ema_ms + 0.3 * latency_ms)
 
     def _record_failure(self, name):
+        with self._lock:
+            return self._record_failure_locked(name)
+    def _record_failure_locked(self, name):
         h = self._health[name]
         h.consecutive_failures += 1
         if h.consecutive_failures >= settings.provider_circuit_failure_threshold:
@@ -457,6 +506,9 @@ class ModelGateway:
                     and (not require_tool_calls or c.tool_calls)
                     and c.context_window_tokens >= min_context_tokens)
 
+        if preferred and first and not meets(first[0]):
+            raise ProviderError(f"{want} does not meet requested capabilities")
+        first = [a for a in first if meets(a)]
         rest = [a for a in rest if meets(a)]
         rest.sort(key=lambda a: (
             self._circuit_open(a.name),
@@ -465,10 +517,10 @@ class ModelGateway:
         return first + rest
 
     def _skip_circuit(self, adapter, preferred):
-        # Explicit/default provider is still attempted (half-open probe);
-        # only fallbacks are skipped while their circuit is open.
-        return (self._circuit_open(adapter.name)
-                and adapter.name != (preferred or self.default_provider))
+        # Open circuit skips every provider incl. default (audit fix: the
+        # old half-open-every-request probe defeated the breaker). After
+        # cooldown the next request is the probe.
+        return self._circuit_open(adapter.name)
 
     def complete(self, messages, preferred=None, tools=None, temperature=0.7,
                  max_tokens=None, min_context_tokens=0):
@@ -511,7 +563,8 @@ class ModelGateway:
                 for chunk in adapter.stream(messages, tools=tools,
                                             temperature=temperature,
                                             max_tokens=max_tokens):
-                    produced = True
+                    if chunk.delta or chunk.tool_calls:
+                        produced = True
                     yield chunk
             except ProviderError as e:
                 self._record_failure(adapter.name)

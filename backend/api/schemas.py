@@ -105,7 +105,7 @@ class MessagePublic(BaseModel):
 
 # --- Agent Tasks ---
 
-TaskStatus = Literal["pending", "running", "completed", "failed", "cancelled"]
+TaskStatus = Literal["pending","planning","awaiting_approval","running","paused","verifying","completed","failed","cancelled"]
 
 
 class TaskStepCreate(BaseModel):
@@ -129,10 +129,22 @@ class TaskStepPublic(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class PlanStep(BaseModel):
+    tool_name: str = Field(..., max_length=128)
+    arguments: dict = Field(default_factory=dict)
+    depends_on: List[int] = Field(default_factory=list)
+    max_attempts: int = Field(2, ge=1, le=5)
+
 class AgentTaskCreate(BaseModel):
     title: str = Field(..., max_length=255, description="Task title")
     description: Optional[str] = Field(None, description="Task description")
     risk_level: int = Field(0, ge=0, le=5, description="Risk level 0-5")
+    steps: List[PlanStep] = Field(default_factory=list)
+    acceptance_criteria: List[dict] = Field(default_factory=list)
+    alternatives: List[dict] = Field(default_factory=list)  # multi-path record
+    selected_approach: Optional[str] = Field(None, max_length=255)
+    max_steps: int = Field(20, ge=1, le=100)
+    deadline_seconds: int = Field(300, ge=1, le=3600)
 
 
 class AgentTaskCreateResponse(BaseModel):
@@ -145,6 +157,11 @@ class AgentTaskCreateResponse(BaseModel):
     created_at: datetime
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
+    plan: Optional[dict] = None
+    acceptance_criteria: Optional[List[dict]] = None
+    checkpoint: Optional[dict] = None
+    result: Optional[dict] = None
+    error: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

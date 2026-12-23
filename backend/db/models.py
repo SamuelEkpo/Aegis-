@@ -164,8 +164,15 @@ class AgentTask(Base):
     )
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
-    status = Column(String(32), default="pending", nullable=False)  # pending, running, completed, failed, cancelled
+    status = Column(String(32), default="pending", nullable=False)  # pending/planning/awaiting_approval/running/paused/verifying/completed/failed/cancelled
     risk_level = Column(Integer, default=0, nullable=False)  # 0-5
+    plan = Column(JSON, nullable=True)  # {alternatives, selected_approach} multi-path record
+    acceptance_criteria = Column(JSON, nullable=True)
+    checkpoint = Column(JSON, nullable=True)  # {completed_step_numbers, outputs_hash, at}
+    result = Column(JSON, nullable=True)  # verifier evidence
+    error = Column(Text, nullable=True)
+    max_steps = Column(Integer, default=20, nullable=False)
+    deadline_seconds = Column(Integer, default=300, nullable=False)
     created_at = Column(
         DateTime(timezone=True), default=func.now(), nullable=False
     )
@@ -196,7 +203,14 @@ class TaskStep(Base):
     tool_name = Column(String(128), nullable=True)
     input_data = Column(JSON, nullable=True)
     output_data = Column(JSON, nullable=True)
-    status = Column(String(32), default="pending", nullable=False)  # pending, running, completed, failed
+    status = Column(String(32), default="pending", nullable=False)  # pending/running/awaiting_approval/completed/failed/skipped
+    depends_on = Column(JSON, nullable=True)  # list of step_numbers
+    attempts = Column(Integer, default=0, nullable=False)
+    max_attempts = Column(Integer, default=2, nullable=False)
+    idempotency_key = Column(String(128), nullable=True, unique=True)
+    approval_id = Column(UUID(as_uuid=True), nullable=True)
+    error = Column(Text, nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(
         DateTime(timezone=True), default=func.now(), nullable=False
     )
@@ -257,6 +271,8 @@ class ApprovalRequest(Base):
     arguments_hash = Column(String(64), nullable=False)
     risk_level = Column(Integer, nullable=False)
     status = Column(String(32), default="pending", nullable=False)  # pending/executed/denied/expired
+    result = Column(JSON, nullable=True)  # tool output, so agent runtime resumes without re-executing
+    task_step_id = Column(UUID(as_uuid=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     decided_at = Column(DateTime(timezone=True), nullable=True)
