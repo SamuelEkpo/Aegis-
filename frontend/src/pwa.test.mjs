@@ -46,8 +46,9 @@ test('icons are generated at build time', () => {
 
 test('audit: token in sessionStorage only, security headers, no dead code', () => {
   const main = read('./main.tsx'), api = read('./api.ts');
-  assert.ok(main.includes("sessionStorage.setItem('aegis_token'"));
+  assert.ok(api.includes("sessionStorage.setItem('aegis_token'"));
   assert.ok(!main.includes("localStorage.setItem('aegis_token'"));
+  assert.ok(!api.includes("localStorage.setItem('aegis_token'"));
   assert.ok(api.includes("sessionStorage.getItem('aegis_token'"));
   const v = JSON.parse(read('../vercel.json'));
   const global = v.headers.find((h) => h.source === '/(.*)').headers;
@@ -65,4 +66,31 @@ test('audit2: approval UI, chat reply rendered, no client approved flag', () => 
   assert.ok(main.includes('r.assistant_message'));
   assert.ok(!api.includes('approved'));
   assert.ok(api.includes('/approvals/'));
+});
+
+test('v0.4: installed PWA session persists via rotating refresh token', () => {
+  const main = read('./main.tsx'), api = read('./api.ts');
+  assert.ok(api.includes("localStorage.setItem('aegis_refresh_token'"));
+  assert.ok(api.includes('/api/v1/auth/refresh'));
+  assert.ok(api.includes('refreshing')); // single-flight guard vs replay revocation
+  assert.ok(main.includes('refreshSession()')); // silent restore on relaunch
+  assert.ok(main.includes('clearTokens()')); // logout clears both tokens
+  assert.ok(!api.includes("localStorage.setItem('aegis_token'")); // access token never persisted
+});
+
+test('v0.4: blank API base cannot override deployed backend', () => {
+  const api = read('./api.ts');
+  assert.ok(api.includes("localStorage.removeItem('aegis_api_base')"));
+  assert.ok(api.includes('if (saved)'));
+});
+
+test('v0.4: voice input/TTS, conversation continuity, provider status', () => {
+  const main = read('./main.tsx'), api = read('./api.ts');
+  assert.ok(main.includes('webkitSpeechRecognition'));
+  assert.ok(main.includes('speechSynthesis'));
+  assert.ok(main.includes('Microphone permission denied'));
+  assert.ok(api.includes('conversation_id'));
+  assert.ok(main.includes('setConversationId(r.id)'));
+  assert.ok(api.includes('/api/v1/assistant/providers'));
+  assert.ok(main.includes('No model provider configured'));
 });

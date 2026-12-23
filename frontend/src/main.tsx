@@ -1,15 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, getApiBase, setApiBase, validApiBase } from './api';
+import { api, clearTokens, getApiBase, hasSession, refreshSession, saveTokens, setApiBase, validApiBase } from './api';
 import './style.css';
 
-declare global { interface Window { google?: any } }
+declare global { interface Window { google?: any; webkitSpeechRecognition?: any; SpeechRecognition?: any } }
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '197397806274-kkoenbjd8cjr8ds8h394n4ilqg1f962e.apps.googleusercontent.com';
+export const APP_VERSION = '0.4.0';
 
-// PWA: register the service worker (production build only).
+// PWA: register the service worker (production build only) and check for a
+// newer shell on every launch so the installed app picks up updates.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => { /* offline support unavailable */ });
+    navigator.serviceWorker.register('/sw.js')
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => { /* offline support unavailable */ });
   });
 }
 
@@ -47,14 +51,14 @@ function ApiSettings({ onError }: { onError: (m: string) => void }) {
   async function saveAndTest() {
     if (!setApiBase(value)) { onError('Invalid API base URL — use e.g. http://127.0.0.1:8000 or https://your-api.example.com'); return; }
     setStatus('Testing…');
-    try { const h = await api.health(); setStatus(`Backend reachable: ${h.status ?? 'ok'}`); }
+    try { const h = await api.health(); setStatus(`Backend reachable: ${h.status ?? 'ok'} (${getApiBase() || location.origin})`); }
     catch (e: any) { setStatus(''); onError(e.message); }
   }
   return (
     <details className="settings">
       <summary>Backend API base URL</summary>
-      <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Same origin (blank) or http://127.0.0.1:8000" inputMode="url" />
-      {!valid && <p className="err">Enter a full http(s) URL or leave blank for same origin.</p>}
+      <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Deployed default (blank) or http://127.0.0.1:8000" inputMode="url" />
+      {!valid && <p className="err">Enter a full http(s) URL or leave blank for the deployed default.</p>}
       <button className="ghost" onClick={saveAndTest} disabled={!valid}>Save &amp; test connection</button>
       {status && <p className="hint">{status}</p>}
     </details>
@@ -62,53 +66,130 @@ function ApiSettings({ onError }: { onError: (m: string) => void }) {
 }
 
 function App() {
-  const [authed, setAuthed] = useState(!!sessionStorage.getItem('aegis_token'));
+  const [authed, setAuthed] = useState(hasSession());
+  const [restoring, setRestoring] = useState(hasSession() && !sessionStorage.getItem('aegis_token'));
   const [tab, setTab] = useState('home');
   const [msg, setMsg] = useState('');
   const [items, setItems] = useState<any[]>([]);
   const [err, setErr] = useState('');
   const [state, setState] = useState('idle');
   const [reply, setReply] = useState('');
+  const [replyMeta, setReplyMeta] = useState('');
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<any[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [providers, setProviders] = useState<any[] | null>(null);
+  const [speak, setSpeak] = useState(false);
+  const [listening, setListening] = useState(false);
   const online = useOnline();
   const googleBtn = useRef<HTMLDivElement>(null);
+  const recognition = useRef<any>(null);
+  const voiceSupported = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+  // Relaunch of the installed PWA: access token is gone with the old
+  // session, so silently rotate the refresh token before showing sign-in.
+  useEffect(() => {
+    if (!restoring) return;
+    refreshSession().then((ok) => { setAuthed(ok); setRestoring(false); });
+  }, [restoring]);
 
   async function onGoogleCredential(credential: string) {
+    setBusy(true);
     try {
-      const t = await api.google(credential);
-      sessionStorage.setItem('aegis_token', t.access_token); localStorage.removeItem('aegis_token');
+      saveTokens(await api.google(credential));
       setErr(''); setAuthed(true);
     } catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
   }
 
   useEffect(() => {
-    if (authed || !GOOGLE_CLIENT_ID) return;
+    if (authed || restoring || !GOOGLE_CLIENT_ID) return;
     const render = () => {
       window.google?.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: (r: any) => onGoogleCredential(r.credential) });
-      if (googleBtn.current) window.google?.accounts.id.renderButton(googleBtn.current, { theme: 'filled_blue', size: 'large', text: 'continue_with', width: 320 });
+      if (googleBtn.current) window.google?.accounts.id.renderButton(googleBtn.current, {
+        theme: 'filled_blue', size: 'large', text: 'continue_with',
+        width: Math.min(320, Math.max(240, window.innerWidth - 64)),
+      });
     };
     if (window.google) render();
     else {
       const s = document.createElement('script');
       s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
-      s.onload = render; s.onerror = () => setErr('Google sign-in failed to load');
+      s.onload = render; s.onerror = () => setErr('Google sign-in failed to load — check your connection and reload.');
       document.head.appendChild(s);
     }
-  }, [authed]);
+  }, [authed, restoring]);
 
   async function load() {
-    try { setItems(tab === 'tasks' ? await api.tasks() : tab === 'devices' ? await api.devices() : await api.conversations()); }
-    catch (e: any) { setErr(e.message); }
+    try {
+      if (tab === 'tasks') setItems(await api.tasks());
+      else if (tab === 'devices') setItems(await api.devices());
+      else if (tab === 'chat') setItems(await api.conversations());
+      else if (tab === 'approvals') setApprovals((await api.approvals()).approvals);
+    } catch (e: any) {
+      if (/invalid|expired|unauthor/i.test(e.message)) { clearTokens(); setAuthed(false); }
+      setErr(e.message);
+    }
   }
-  useEffect(() => { if (authed) load(); }, [authed, tab]);
+  useEffect(() => { if (authed && !restoring) load(); }, [authed, restoring, tab]);
 
-  async function send() {
-    setState('thinking');
-    try { const r = await api.chat(msg); setMsg(''); setState('success');
-      setReply(r.assistant_message ?? 'Saved. No model provider is configured yet, so AEGIS could not generate a reply.');
-      load(); }
-    catch (e: any) { setErr(e.message); setState('error'); }
+  useEffect(() => {
+    if (!authed || restoring) return;
+    api.providers().then(setProviders).catch(() => setProviders(null));
+  }, [authed, restoring]);
+
+  function speakText(text: string) {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
   }
+
+  async function send(text?: string) {
+    const content = (text ?? msg).trim();
+    if (!content || busy) return;
+    setBusy(true); setState('thinking'); setErr('');
+    try {
+      const r = await api.chat(content, conversationId);
+      if (r.id) setConversationId(r.id); // keep one conversation, not one per message
+      setMsg(''); setState('success');
+      const answer = r.assistant_message ?? 'Saved. No model provider is configured yet, so AEGIS could not generate a reply.';
+      setReply(answer);
+      setReplyMeta(r.provider ? `${r.provider} · ${r.model}` : 'stored only — no provider configured');
+      if (speak && r.assistant_message) speakText(r.assistant_message);
+    } catch (e: any) { setErr(e.message); setState('error'); }
+    finally { setBusy(false); }
+  }
+
+  function toggleVoice() {
+    if (listening) { recognition.current?.stop(); return; }
+    const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Ctor) { setErr('Voice input is not supported in this browser — type instead.'); return; }
+    const rec = new Ctor();
+    rec.lang = 'en-NG'; rec.interimResults = false; rec.maxAlternatives = 1;
+    rec.onresult = (e: any) => {
+      const transcript = e.results?.[0]?.[0]?.transcript ?? '';
+      if (transcript) { setMsg(transcript); send(transcript); }
+    };
+    rec.onerror = (e: any) => {
+      setListening(false); setState('error');
+      setErr(e.error === 'not-allowed'
+        ? 'Microphone permission denied — allow it in Chrome site settings, then tap Voice again.'
+        : `Voice input failed (${e.error || 'unknown'}). Try again or type.`);
+    };
+    rec.onend = () => { setListening(false); setState((s) => (s === 'listening' ? 'idle' : s)); };
+    recognition.current = rec;
+    setErr(''); setListening(true); setState('listening');
+    try { rec.start(); } catch { setListening(false); setErr('Voice input could not start — try again.'); }
+  }
+
+  async function logout() {
+    await api.revoke().catch(() => {});
+    clearTokens(); setAuthed(false); setConversationId(null); setReply(''); setReplyMeta('');
+  }
+
+  if (restoring) return (
+    <main className="phone"><div className="orb thinking" /><h1>AEGIS</h1><p className="hint">Restoring your session…</p></main>
+  );
 
   if (!authed) return (
     <main className="phone">
@@ -120,30 +201,45 @@ function App() {
       {GOOGLE_CLIENT_ID
         ? <div ref={googleBtn} aria-label="Continue with Google" className="google-btn" />
         : <><button disabled>Continue with Google</button><p className="err">Google sign-in not configured: set VITE_GOOGLE_CLIENT_ID (web client ID) and backend GOOGLE_CLIENT_ID.</p></>}
+      {busy && <p className="hint">Signing you in…</p>}
       <InstallButton />
       <ApiSettings onError={setErr} />
+      <p className="hint">v{APP_VERSION}</p>
     </main>
   );
 
+  const providerReady = providers?.some((p) => p.configured);
   return (
     <main className="phone">
       <header>
         <div className={`orb small ${state}`} />
-        <div><h1>AEGIS</h1><small>{state} · {online ? 'online' : 'offline'}</small></div>
-        <button className="ghost" onClick={async () => { await api.revoke().catch(() => {}); sessionStorage.removeItem('aegis_token'); localStorage.removeItem('aegis_token'); setAuthed(false); }}>Logout</button>
+        <div><h1>AEGIS</h1><small>{state} · {online ? 'online' : 'offline'} · v{APP_VERSION}</small></div>
+        <button className="ghost" onClick={logout}>Logout</button>
       </header>
-      {tab === 'home' && <section><h2>How can I help?</h2><textarea value={msg} onChange={(e) => { setMsg(e.target.value); setState('listening'); }} placeholder="Ask AEGIS…" /><button onClick={send}>Send</button>{reply && <article className="reply" aria-live="polite">{reply}</article>}</section>}
+      {providers !== null && !providerReady && (
+        <p className="hint">No model provider configured on the backend yet — messages are stored, replies start once NVIDIA/Gemini keys are set in Railway.</p>
+      )}
+      {tab === 'home' && <section><h2>How can I help?</h2>
+        <textarea value={msg} onChange={(e) => { setMsg(e.target.value); setState('listening'); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+          placeholder="Ask AEGIS…" rows={3} />
+        <button onClick={() => send()} disabled={busy || !msg.trim()}>{busy ? 'Thinking…' : 'Send'}</button>
+        <button className="ghost" onClick={toggleVoice}>{listening ? 'Stop listening' : voiceSupported ? '🎙 Voice' : '🎙 Voice (unsupported here)'}</button>
+        <label className="hint"><input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} /> Speak replies aloud</label>
+        {conversationId && <button className="ghost" onClick={() => { setConversationId(null); setReply(''); setReplyMeta(''); }}>New conversation</button>}
+        {reply && <article className="reply" aria-live="polite">{reply}{replyMeta && <><br /><small>{replyMeta}</small></>}</article>}
+      </section>}
       {tab === 'approvals' && <section><h2>Pending approvals</h2>
-        <button className="ghost" onClick={async () => { try { setApprovals((await api.approvals()).approvals); } catch (e: any) { setErr(e.message); } }}>Refresh</button>
+        <button className="ghost" onClick={load}>Refresh</button>
         {approvals.length === 0 && <p className="hint">No pending approvals. High-risk tool requests appear here for your decision.</p>}
         {approvals.map((a) => <article key={a.approval_id}><strong>{a.tool}</strong> · risk {a.risk_level}<br />
           <code>{JSON.stringify(a.arguments)}</code><br /><small>Expires {a.expires_at}</small><br />
           <button onClick={async () => { try { await api.approve(a.approval_id); setApprovals(approvals.filter((x) => x.approval_id !== a.approval_id)); } catch (e: any) { setErr(e.message); } }}>Approve &amp; execute</button>
           <button className="ghost" onClick={async () => { try { await api.deny(a.approval_id); setApprovals(approvals.filter((x) => x.approval_id !== a.approval_id)); } catch (e: any) { setErr(e.message); } }}>Deny</button></article>)}
       </section>}
-      {tab === 'chat' && <section><h2>Conversations</h2>{items.map((i) => <article key={i.id}>{i.title || 'Conversation'} · {i.message_count} messages</article>)}</section>}
-      {tab === 'tasks' && <section><h2>Tasks</h2><button onClick={async () => { await api.createTask('New task', 'Created from AEGIS frontend'); load(); }}>Create task</button>{items.map((i) => <article key={i.id}>{i.title} — {i.status} · risk {i.risk_level}</article>)}</section>}
-      {tab === 'devices' && <section><h2>Devices</h2><button onClick={async () => { await api.registerDevice(); load(); }}>Register this device</button>{items.map((i) => <article key={i.id}>{i.device_name} — {i.device_status}</article>)}</section>}
+      {tab === 'chat' && <section><h2>Conversations</h2>{items.length === 0 && <p className="hint">No conversations yet.</p>}{items.map((i) => <article key={i.id} onClick={() => { setConversationId(i.id); setTab('home'); }}>{i.title || 'Conversation'} · {i.message_count} messages<br /><small>Tap to continue this conversation</small></article>)}</section>}
+      {tab === 'tasks' && <section><h2>Tasks</h2><button onClick={async () => { try { await api.createTask('New task', 'Created from AEGIS frontend'); load(); } catch (e: any) { setErr(e.message); } }}>Create task</button>{items.map((i) => <article key={i.id}>{i.title} — {i.status} · risk {i.risk_level}</article>)}</section>}
+      {tab === 'devices' && <section><h2>Devices</h2><button onClick={async () => { try { await api.registerDevice(); load(); } catch (e: any) { setErr(e.message); } }}>Register this device</button>{items.map((i) => <article key={i.id}>{i.device_name} — {i.device_status}</article>)}</section>}
       {err && <p className="err">{err}</p>}
       <InstallButton />
       <ApiSettings onError={setErr} />

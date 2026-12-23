@@ -5,7 +5,7 @@ const ENV_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/+$/, '');
 
 export function validApiBase(value: string): string | null {
   const v = value.trim().replace(/\/+$/, '');
-  if (!v) return ''; // empty = same origin
+  if (!v) return ''; // empty = use build-time default / same origin
   try {
     const u = new URL(v);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
@@ -17,9 +17,12 @@ export function validApiBase(value: string): string | null {
 
 export function getApiBase(): string {
   const saved = localStorage.getItem('aegis_api_base');
-  if (saved !== null) {
+  // A blank saved value must NOT override the deployed VITE_API_BASE:
+  // that trap silently pointed the installed PWA at the static Vercel
+  // origin, where every API call fails. Blank means "no override".
+  if (saved) {
     const valid = validApiBase(saved);
-    if (valid !== null) return valid;
+    if (valid) return valid;
   }
   return ENV_BASE;
 }
@@ -27,32 +30,96 @@ export function getApiBase(): string {
 export function setApiBase(value: string): boolean {
   const valid = validApiBase(value);
   if (valid === null) return false; // never persist an invalid base
-  localStorage.setItem('aegis_api_base', valid);
+  if (!valid) localStorage.removeItem('aegis_api_base');
+  else localStorage.setItem('aegis_api_base', valid);
   return true;
 }
 
 export type Token = { access_token: string; refresh_token: string; token_type: string; expires_in: number };
 
-async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
-  const t = sessionStorage.getItem('aegis_token');
-  let r: Response;
+// Session persistence for the installed PWA: the short-lived access token
+// stays in sessionStorage; the rotating refresh token is kept in
+// localStorage so closing/relaunching the installed app on the phone does
+// not force a fresh Google sign-in every time. The backend rotates the
+// refresh token on every use and revokes the whole family if a rotated-out
+// token is replayed, which bounds the damage if it ever leaks. (Residual
+// risk: it is JavaScript-readable; httpOnly-cookie auth is the long-term
+// fix and needs a same-site backend domain.)
+export function saveTokens(t: Token) {
+  sessionStorage.setItem('aegis_token', t.access_token);
+  if (t.refresh_token) localStorage.setItem('aegis_refresh_token', t.refresh_token);
+  localStorage.removeItem('aegis_token'); // legacy location, never used
+}
+
+export function clearTokens() {
+  sessionStorage.removeItem('aegis_token');
+  localStorage.removeItem('aegis_token');
+  localStorage.removeItem('aegis_refresh_token');
+}
+
+export function hasSession(): boolean {
+  return !!(sessionStorage.getItem('aegis_token') || localStorage.getItem('aegis_refresh_token'));
+}
+
+function friendlyError(status: number, body: string): string {
   try {
-    r = await fetch(getApiBase() + path, {
+    const d = JSON.parse(body)?.detail;
+    if (typeof d === 'string') return d;
+    if (Array.isArray(d) && d[0]?.msg) return d[0].msg;
+  } catch { /* not JSON */ }
+  return body || `Request failed (${status})`;
+}
+
+async function raw(path: string, opts: RequestInit, token: string | null): Promise<Response> {
+  try {
+    return await fetch(getApiBase() + path, {
       ...opts,
-      headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}), ...opts.headers },
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...opts.headers },
     });
   } catch {
-    throw new Error(`Cannot reach AEGIS backend at ${getApiBase() || location.origin}. Check the API base URL and that the backend is running.`);
+    throw new Error(`Cannot reach AEGIS backend at ${getApiBase() || location.origin}. Check your connection and the API base URL.`);
   }
-  if (!r.ok) throw new Error((await r.text()) || r.statusText);
+}
+
+// Single-flight refresh: parallel 401s (and React StrictMode double
+// effects) must share ONE refresh call, because the backend treats a
+// second use of the same refresh token as replay and revokes the family.
+let refreshing: Promise<boolean> | null = null;
+export function refreshSession(): Promise<boolean> {
+  if (refreshing) return refreshing;
+  const rt = localStorage.getItem('aegis_refresh_token');
+  if (!rt) return Promise.resolve(false);
+  refreshing = (async () => {
+    try {
+      const r = await raw('/api/v1/auth/refresh', { method: 'POST', body: JSON.stringify({ refresh_token: rt }) }, null);
+      if (!r.ok) { clearTokens(); return false; }
+      saveTokens(await r.json());
+      return true;
+    } catch {
+      return false; // network blip: keep tokens, let the caller surface it
+    } finally {
+      refreshing = null;
+    }
+  })();
+  return refreshing;
+}
+
+async function req<T>(path: string, opts: RequestInit = {}, retry = true): Promise<T> {
+  const r = await raw(path, opts, sessionStorage.getItem('aegis_token'));
+  if (r.status === 401 && retry && !path.startsWith('/api/v1/auth/')) {
+    if (await refreshSession()) return req<T>(path, opts, false);
+  }
+  if (!r.ok) throw new Error(friendlyError(r.status, await r.text()));
   return r.status === 204 ? (undefined as T) : r.json();
 }
 
 export const api = {
   google: (id_token: string) => req<Token>('/api/v1/auth/google', { method: 'POST', body: JSON.stringify({ id_token }) }),
   revoke: () => req<void>('/api/v1/auth/revoke', { method: 'POST' }),
-  chat: (content: string) => req<any>('/api/v1/assistant/chat', { method: 'POST', body: JSON.stringify({ content }) }),
+  chat: (content: string, conversationId?: string | null) =>
+    req<any>('/api/v1/assistant/chat', { method: 'POST', body: JSON.stringify({ content, ...(conversationId ? { conversation_id: conversationId } : {}) }) }),
   conversations: () => req<any[]>('/api/v1/assistant/conversations'),
+  providers: () => req<any[]>('/api/v1/assistant/providers'),
   tasks: () => req<any[]>('/api/v1/agent/tasks'),
   createTask: (title: string, description: string) => req<any>('/api/v1/agent/tasks', { method: 'POST', body: JSON.stringify({ title, description, risk_level: 0 }) }),
   devices: () => req<any[]>('/api/v1/devices/'),

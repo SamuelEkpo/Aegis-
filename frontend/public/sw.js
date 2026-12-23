@@ -1,7 +1,7 @@
 /* AEGIS PWA service worker.
    App-shell precache + runtime caching for static assets.
    API/auth traffic is NEVER cached. */
-const VERSION = 'aegis-pwa-v1';
+const VERSION = 'aegis-pwa-v2';
 const SHELL = [
   '/',
   '/index.html',

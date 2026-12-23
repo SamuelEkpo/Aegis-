@@ -23,7 +23,7 @@ aegis-backend = "app.main:main"
 # Tests live at the repo root, one level above backend/.
 testpaths = ["../tests"]
 pythonpath = ["."]
-python_functions = "*"
+python_functions = "test_*"
 markers = ["auth: auth tests", "api: API tests", "db: database tests"]
 
 [tool.setuptools.packages.find]
