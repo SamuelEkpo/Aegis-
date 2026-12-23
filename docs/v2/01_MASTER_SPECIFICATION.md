@@ -10,3 +10,5 @@ Advanced modules (23 Dec 2026, Planned): Context Intelligence, Multi-Path Reason
 Knowledge Graph Memory, Model Benchmarking, engineering intelligence suite, AEGIS Sentinel,
 Project Digital Twin, AI Engineering Team, Simulation Lab, Engineering Learning
 Intelligence — specified in `13_ADVANCED_MODULES.md`, phased, web/phone only.
+
+Master architecture/feature expansion: `14_MASTER_ARCHITECTURE.md` (web/phone adaptation binding).

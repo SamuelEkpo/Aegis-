@@ -11,3 +11,5 @@ suite/Sentinel basics; P5 knowledge graph + outcome ledger; P6 web/phone command
 handoff, remote execution; P7 Engineering Team/Sentinel full/Simulation Lab/profiler/
 MCP-IDE surface. Detail: `13_ADVANCED_MODULES.md`. Windows/native desktop stays deferred;
 Web Command Centre is the desktop-class surface.
+
+Supplied master-spec phases 0–9 reconciled in `14_MASTER_ARCHITECTURE.md` §18; this file stays sequencing authority.

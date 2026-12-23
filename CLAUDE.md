@@ -4,7 +4,7 @@ Owner/final authority: Samuel Amos Ekpo. Identity: AI Engineering Operating Syst
 personal-first, phone (Galaxy A32) + web PWA first. **No Windows/laptop stage** until Samuel restores it.
 
 ## Read first
-`docs/v2/00_PHASE0_AUDIT.md`, then the spec for your phase; advanced modules: `docs/v2/13_ADVANCED_MODULES.md` (all Planned, phased — never build them ahead of their phase gates). Older docs are historical on conflict;
+`docs/v2/00_PHASE0_AUDIT.md`, then the spec for your phase; advanced modules: `docs/v2/13_ADVANCED_MODULES.md`; master architecture: `docs/v2/14_MASTER_ARCHITECTURE.md` (Windows/desktop references therein are deferred) (all Planned, phased — never build them ahead of their phase gates). Older docs are historical on conflict;
 log conflicts, do not silently redefine. Decisions: append to `docs/v2/DECISIONS.md`.
 
 ## Hard rules

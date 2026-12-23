@@ -9,3 +9,10 @@
   suite, AI Engineering Team, Simulation Lab — all Planned, phased per
   `13_ADVANCED_MODULES.md`. "Desktop Command Centre" = Web Command Centre (responsive
   PWA); Windows/native desktop remains excluded until Samuel restores it.
+- 2026-12-23 Master Architecture & Feature Expansion Specification integrated as
+  `14_MASTER_ARCHITECTURE.md` (Samuel forwarded it for the rebuild): layers A–H,
+  intelligence/engineering modules, runtime lifecycle, Sentinel, Digital Twin,
+  Engineering Team, Simulation Lab, governance/risk/emergency-stop, integrations,
+  data/observability, Definition of Done — all Planned. Windows/desktop/Tauri and
+  IDE clients in the supplied text are deferred/excluded (web/phone only; Web
+  Command Centre instead); supplied phases 0–9 reconciled onto `12_ROADMAP.md` 0–8.

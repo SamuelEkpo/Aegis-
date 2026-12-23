@@ -34,7 +34,7 @@ Twin, AI Engineering Team, Simulation Lab, Engineering Learning Intelligence (`d
 plan, or claim them until Samuel explicitly restores that stage.
 
 ## AEGIS 2.0 specification package
-Authoritative: `docs/v2/` (00 audit → 13 advanced modules). The "Desktop Command Centre" is
+Authoritative: `docs/v2/` (00 audit → 13 advanced modules → 14 master architecture). The "Desktop Command Centre" is
 integrated as a Web Command Centre (responsive large-screen PWA) — still no Windows client. Older `docs/*.md` are historical unless `docs/v2`
 incorporates them. Implementation contract: `CLAUDE.md`.
 
