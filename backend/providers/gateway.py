@@ -454,7 +454,7 @@ class ModelGateway:
     def __init__(self, adapters=None, default_provider=None, clock=None):
         self.adapters = adapters or [NvidiaNimAdapter(), GeminiAdapter()]
         self.default_provider = (
-            default_provider or settings.default_model_provider or "nvidia_nim").lower()
+            default_provider or settings.default_model_provider or "gemini").lower()
         self._health = {a.name: _Health() for a in self.adapters}
         self._clock = clock or time.monotonic
         self._lock = threading.Lock()

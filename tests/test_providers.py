@@ -140,3 +140,16 @@ def test_providers_endpoint_no_secrets(client, regular_user_token):
 def test_live_provider():
     r = ModelGateway().complete([{"role": "user", "content": "Reply: ok"}])
     assert r.content
+
+
+def test_gemini_is_default_provider():
+    # Regression: NVIDIA GLM timed out repeatedly live (180s, 23 Dec
+    # 2026) while Gemini replied in ~1s. Default routing must try
+    # Gemini first; NVIDIA stays as fallback.
+    from core.config import settings
+    assert settings.default_model_provider == "gemini"
+    gw = ModelGateway(adapters=[
+        NvidiaNimAdapter(api_key=""),
+        GeminiAdapter(api_key="")])
+    assert gw.default_provider == "gemini"
+    assert gw._ordered()[0].name == "gemini"

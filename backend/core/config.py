@@ -39,7 +39,10 @@ class Settings(BaseSettings):
     # Google routes it to gemini-3.5-flash-lite, the free-tier fallback.
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
-    default_model_provider: str = "nvidia_nim"
+    # Gemini default: proven live 23 Dec 2026 (~1s reply) while NVIDIA
+    # GLM timed out repeatedly at 180s. NVIDIA remains fallback.
+    # Override with DEFAULT_MODEL_PROVIDER=nvidia_nim.
+    default_model_provider: str = "gemini"
     # GLM-5.3-Flash thinking is always on and first-token latency on the
     # hosted NVIDIA endpoint regularly exceeds 30s (live timeouts +
     # circuit-open, 23 Dec 2026). 180s read budget; connect/write stay

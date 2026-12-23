@@ -117,7 +117,7 @@ def test_circuit_breaker_skips_fallback_and_recovers():
     gw = ModelGateway(adapters=[
         NvidiaNimAdapter(api_key="k", transport=httpx.MockTransport(nv)),
         GeminiAdapter(api_key="k", transport=httpx.MockTransport(gm))],
-        clock=lambda: now[0])
+        default_provider="nvidia_nim", clock=lambda: now[0])
     for _ in range(3):
         assert gw.complete(MSGS).provider == "gemini"
     assert gw.statuses()[0].health == "circuit_open"
