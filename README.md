@@ -24,6 +24,9 @@ This README supersedes the Milestone 0 text that claimed "no application code ye
 Durable agent runtime (planner/executor/verifier/recovery), multi-agent delegation, long-term memory
 retrieval, MCP integrations, Project DNA, engineering workspace, streaming/structured tool calls,
 per-device sessions + httpOnly-cookie auth, always-on "Hey Aegis" wake word, cross-device sync.
+Advanced modules are likewise Planned only: Context Intelligence, Multi-Path Reasoning, Knowledge
+Graph Memory, Model Benchmarking, engineering intelligence suite, AEGIS Sentinel, Project Digital
+Twin, AI Engineering Team, Simulation Lab, Engineering Learning Intelligence (`docs/v2/13_ADVANCED_MODULES.md`).
 
 ## Excluded
 **Windows/desktop client: removed.** Samuel has no laptop (21 Dec 2026, reconfirmed 23 Dec).
@@ -31,7 +34,8 @@ per-device sessions + httpOnly-cookie auth, always-on "Hey Aegis" wake word, cro
 plan, or claim them until Samuel explicitly restores that stage.
 
 ## AEGIS 2.0 specification package
-Authoritative: `docs/v2/` (00 audit → 12 roadmap). Older `docs/*.md` are historical unless `docs/v2`
+Authoritative: `docs/v2/` (00 audit → 13 advanced modules). The "Desktop Command Centre" is
+integrated as a Web Command Centre (responsive large-screen PWA) — still no Windows client. Older `docs/*.md` are historical unless `docs/v2`
 incorporates them. Implementation contract: `CLAUDE.md`.
 
 ## Governance

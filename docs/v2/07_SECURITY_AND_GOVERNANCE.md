@@ -6,3 +6,7 @@ single-use, replay protection; param change = new approval. Per-agent/per-task p
 sandboxing, credential isolation, prompt-injection defence, device revocation, tamper-evident audit,
 emergency stop. AEGIS never grants itself permissions. Phase 1: per-device sessions, httpOnly-cookie
 browser auth (same-site domain), shared rate limiting, fixed Android keystore.
+AEGIS Sentinel (basics Phase 4, full Phase 7/8): SAST/SCA/secret detection/API+auth review/
+container scanning/threat modelling/security regression; DAST only on explicitly authorised
+targets with recorded authorisation, rate limits, stop control. No unauthorised testing.
+Findings labelled confirmed/likely/informational. See `13_ADVANCED_MODULES.md`.

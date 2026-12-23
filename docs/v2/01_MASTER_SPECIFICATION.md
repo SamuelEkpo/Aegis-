@@ -6,3 +6,7 @@ Personal-first; architecture multi-user-capable. Controlled autonomy; hybrid loc
 Clients: web PWA + Android (A32). **No Windows.** Success = bounded engineering objective completed
 safely with verifiable evidence (diffs, test output, audit), not model count.
 Non-goals now: foundation-model training, unrestricted shell, autonomous prod deploys, public marketplace.
+Advanced modules (23 Dec 2026, Planned): Context Intelligence, Multi-Path Reasoning,
+Knowledge Graph Memory, Model Benchmarking, engineering intelligence suite, AEGIS Sentinel,
+Project Digital Twin, AI Engineering Team, Simulation Lab, Engineering Learning
+Intelligence — specified in `13_ADVANCED_MODULES.md`, phased, web/phone only.
