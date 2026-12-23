@@ -86,6 +86,10 @@ function App() {
   const [projFileBody, setProjFileBody] = useState('');
   const [projDetail, setProjDetail] = useState<any>(null);
   const [noteTitle, setNoteTitle] = useState('');
+  const [memText, setMemText] = useState('');
+  const [memKind, setMemKind] = useState('conversation');
+  const [memQuery, setMemQuery] = useState('');
+  const [memStats, setMemStats] = useState<any>(null);
   const [speak, setSpeak] = useState(false);
   const [listening, setListening] = useState(false);
   const online = useOnline();
@@ -134,6 +138,7 @@ function App() {
       else if (tab === 'chat') setItems(await api.conversations());
       else if (tab === 'approvals') setApprovals((await api.approvals()).approvals);
       else if (tab === 'projects') setItems(await api.projects());
+      else if (tab === 'memory') { setItems(await api.memories()); setMemStats(await api.outcomeStats().catch(() => null)); }
     } catch (e: any) {
       if (/invalid|expired|unauthor/i.test(e.message)) { clearTokens(); setAuthed(false); }
       setErr(e.message);
@@ -278,6 +283,22 @@ function App() {
           <button className="ghost" disabled={!projFilePath.trim()} onClick={async () => { try { await api.uploadProjectFile(projDetail.project.id, projFilePath.trim(), projFileBody); setProjFilePath(''); setProjFileBody(''); } catch (e: any) { setErr(e.message); } }}>Upload file</button>
         </article>}
       </section>}
+      {tab === 'memory' && <section><h2>Memory</h2>
+        <p className="hint">Long-term memory, stored server-side so it syncs between this PWA and your phone. Search is lexical (BM25) with provenance — no embeddings yet. Secret-looking content is rejected.</p>
+        <input value={memQuery} onChange={(e) => setMemQuery(e.target.value)} placeholder="Search memories…" />
+        <button className="ghost" onClick={async () => { try { setItems((await api.searchMemories(memQuery)).results); } catch (e: any) { setErr(e.message); } }}>Search</button>
+        <button className="ghost" onClick={load}>Show all</button>
+        <textarea value={memText} onChange={(e) => setMemText(e.target.value)} placeholder="Remember this…" rows={3} />
+        <select value={memKind} onChange={(e) => setMemKind(e.target.value)}>
+          {['conversation', 'project', 'procedural', 'preference', 'decision', 'outcome'].map((k) => <option key={k} value={k}>{k}</option>)}
+        </select>
+        <button disabled={!memText.trim()} onClick={async () => { try { await api.createMemory(memText.trim(), memKind); setMemText(''); load(); } catch (e: any) { setErr(e.message); } }}>Save memory</button>
+        {items.length === 0 && <p className="hint">No memories yet.</p>}
+        {items.map((i) => <article key={i.id}><strong>[{i.kind}]</strong> {i.title || ''}<br />{i.content}<br />
+          <small>{i.provenance?.source} · {i.provenance?.created_by} · confidence {i.confidence} · v{i.version}{typeof i.score === 'number' && i.score > 0 ? ` · score ${i.score.toFixed(2)}` : ''}</small><br />
+          <button className="ghost" onClick={async () => { try { await api.deleteMemory(i.id); load(); } catch (e: any) { setErr(e.message); } }}>Delete</button></article>)}
+        {memStats && <p className="hint">Verified outcomes recorded: {memStats.total_records}{memStats.success_rate !== null ? ` · success rate ${(memStats.success_rate * 100).toFixed(0)}%` : ' · no verified outcomes yet'}</p>}
+      </section>}
       {tab === 'devices' && <section><h2>Devices &amp; sessions</h2>
         <button onClick={async () => { try { await api.registerDevice(); load(); } catch (e: any) { setErr(e.message); } }}>Register this device</button>
         {items.map((i) => <article key={i.id}>{i.device_name} — {i.device_status}</article>)}
@@ -293,7 +314,7 @@ function App() {
       {err && <p className="err">{err}</p>}
       <InstallButton />
       <ApiSettings onError={setErr} />
-      <nav>{['home', 'chat', 'tasks', 'projects', 'devices', 'approvals'].map((t) => <button key={t} className={tab === t ? 'active' : 'ghost'} onClick={() => setTab(t)}>{t}</button>)}</nav>
+      <nav>{['home', 'chat', 'tasks', 'projects', 'memory', 'devices', 'approvals'].map((t) => <button key={t} className={tab === t ? 'active' : 'ghost'} onClick={() => setTab(t)}>{t}</button>)}</nav>
     </main>
   );
 }

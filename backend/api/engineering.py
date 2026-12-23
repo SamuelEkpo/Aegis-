@@ -111,16 +111,22 @@ def upload_files(project_id: uuid.UUID, body: ProjectFilesUpload,
     total = sum(len(f.content.encode()) for f in body.files)
     if total > MAX_UPLOAD_TOTAL:
         raise HTTPException(422, "Upload too large (4 MiB per request)")
-    written = []
+    # Validate every path before writing any file: a rejected upload must
+    # leave the sandbox untouched, not partially written (Phase 5 audit).
+    planned = []
     for f in body.files:
         rel = PurePosixPath(f.path.replace("\\", "/"))
-        if rel.is_absolute() or ".." in rel.parts or not rel.parts:
+        if rel.is_absolute() or ".." in rel.parts or not rel.parts \
+                or "." in rel.parts:
             raise HTTPException(422, f"Invalid file path: {f.path}")
         dest = (base / Path(*rel.parts)).resolve()
-        if base != dest and base not in dest.parents:
+        if base == dest or base not in dest.parents:
             raise HTTPException(403, "Path outside project sandbox")
+        planned.append((rel, dest, f.content))
+    written = []
+    for rel, dest, content in planned:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(f.content, encoding="utf-8")
+        dest.write_text(content, encoding="utf-8")
         written.append(rel.as_posix())
     record_audit(session, current_user.id, "engineering", "project_files_uploaded",
                  "success", {"project_id": str(p.id), "file_count": len(written)})

@@ -262,3 +262,80 @@ class ProjectNoteUpdate(BaseModel):
 
 class FindingUpdate(BaseModel):
     status: Literal["open", "acknowledged", "resolved", "false_positive"]
+
+
+# --- Phase 5 memory / knowledge graph / outcome ledger ---
+MemoryKind = Literal["conversation", "project", "procedural", "preference",
+                     "decision", "outcome"]
+
+class MemoryCreate(BaseModel):
+    kind: MemoryKind = "conversation"
+    content: str = Field(..., min_length=1, max_length=10000)
+    title: Optional[str] = Field(None, max_length=255)
+    tags: List[str] = Field(default_factory=list, max_length=20)
+    project_id: Optional[str] = None
+    source: str = Field("user", min_length=1, max_length=128)
+    created_by: Literal["user", "agent"] = "user"
+    confidence: float = Field(1.0, ge=0.0, le=1.0)
+    importance: int = Field(1, ge=1, le=5)
+    expires_at: Optional[datetime] = None
+
+class MemoryUpdate(BaseModel):
+    # Optimistic concurrency: the version the client last saw is required;
+    # a stale write is a 409, never a silent overwrite (cross-device sync).
+    expected_version: int = Field(..., ge=1)
+    content: Optional[str] = Field(None, min_length=1, max_length=10000)
+    title: Optional[str] = Field(None, max_length=255)
+    tags: Optional[List[str]] = Field(None, max_length=20)
+    kind: Optional[MemoryKind] = None
+    confidence: Optional[float] = Field(None, ge=0.0, le=1.0)
+    importance: Optional[int] = Field(None, ge=1, le=5)
+    expires_at: Optional[datetime] = None
+
+class MemoryCorrect(BaseModel):
+    content: str = Field(..., min_length=1, max_length=10000)
+    expected_version: Optional[int] = Field(None, ge=1)
+    title: Optional[str] = Field(None, max_length=255)
+    tags: Optional[List[str]] = Field(None, max_length=20)
+    confidence: Optional[float] = Field(None, ge=0.0, le=1.0)
+    source: str = Field("correction", min_length=1, max_length=128)
+
+class MemoryLinkCreate(BaseModel):
+    target_entity_id: Optional[str] = None
+    target_memory_id: Optional[str] = None
+    relation_type: str = Field("related_to", min_length=1, max_length=64)
+
+class GraphEntityCreate(BaseModel):
+    entity_type: Literal["project", "component", "file", "dependency",
+                         "endpoint", "memory", "decision", "incident",
+                         "service", "symbol"]
+    name: str = Field(..., min_length=1, max_length=512)
+    project_id: Optional[str] = None
+    attributes: Optional[dict] = None
+    source: str = Field("user", min_length=1, max_length=128)
+    confidence: float = Field(1.0, ge=0.0, le=1.0)
+
+class GraphRelationCreate(BaseModel):
+    source_entity_id: str
+    target_entity_id: str
+    relation_type: str = Field(..., min_length=1, max_length=64)
+    source: str = Field("user", min_length=1, max_length=128)
+    confidence: float = Field(1.0, ge=0.0, le=1.0)
+
+class OutcomeCreate(BaseModel):
+    verdict: Literal["success", "failure", "partial"]
+    task_id: Optional[str] = None
+    project_id: Optional[str] = None
+    tool: Optional[str] = Field(None, max_length=128)
+    approach: Optional[str] = Field(None, max_length=255)
+    evidence: Optional[str] = Field(None, max_length=20000)  # hashed, not stored
+    evidence_hash: Optional[str] = Field(None, pattern=r"^[0-9a-fA-F]{64}$")
+    notes: Optional[str] = Field(None, max_length=2000)
+
+class ContextRequest(BaseModel):
+    query: str = Field("", max_length=2000)
+    project_id: Optional[str] = None
+    kinds: List[MemoryKind] = Field(default_factory=list)
+    tags: List[str] = Field(default_factory=list, max_length=20)
+    char_budget: int = Field(4000, ge=200, le=20000)
+    limit: int = Field(10, ge=1, le=50)

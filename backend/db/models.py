@@ -13,6 +13,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     JSON,
+    UniqueConstraint,
 )
 from sqlalchemy.sql import func
 from .base import Base
@@ -119,17 +120,41 @@ class Message(Base):
 
 
 class Memory(Base):
-    """User memory / semantic entry."""
+    """Owner-scoped long-term memory (Phase 5).
+
+    ``kind`` is the Phase 5 taxonomy; ``memory_type`` is kept in sync for
+    backward compatibility with the original schema. ``embedding`` stays
+    NULL: Phase 5 retrieval is honest lexical BM25 + graph, and a pgvector
+    column is Planned (PostgreSQL), not faked in SQLite.
+    Correction supersedes: a new row is created and the old row is
+    invalidated (status="superseded"), never silently overwritten.
+    """
     __tablename__ = "memories"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
     user_id = Column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    memory_type = Column(String(32), nullable=False)  # e.g., "semantic", "episodic"
+    memory_type = Column(String(32), nullable=False)  # legacy mirror of kind
+    kind = Column(String(32), nullable=False, default="conversation")
+    # conversation|project|procedural|preference|decision|outcome
+    project_id = Column(UUID(as_uuid=True),
+                        ForeignKey("projects.id", ondelete="SET NULL"),
+                        nullable=True)
+    title = Column(String(255), nullable=True)
     content = Column(Text, nullable=False)
+    tags = Column(JSON, nullable=False, default=list)
+    source = Column(String(128), nullable=False, default="user")  # provenance
+    created_by = Column(String(16), nullable=False, default="user")  # user|agent
+    confidence = Column(Float, nullable=False, default=1.0)
     importance = Column(Integer, default=1, nullable=False)
-    embedding = Column(JSON, nullable=True)  # pgvector in cloud
+    status = Column(String(16), nullable=False, default="active")
+    # active|superseded
+    version = Column(Integer, nullable=False, default=1)  # optimistic concurrency
+    supersedes_id = Column(UUID(as_uuid=True), nullable=True)
+    superseded_by_id = Column(UUID(as_uuid=True), nullable=True)
+    invalidated_at = Column(DateTime(timezone=True), nullable=True)
+    embedding = Column(JSON, nullable=True)  # Planned pgvector; NULL in Phase 5
     expires_at = Column(
         DateTime(timezone=True), nullable=True
     )  # Soft expiry
@@ -364,3 +389,75 @@ class SentinelFinding(Base):
     fingerprint = Column(String(64), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
     __table_args__ = (Index("ix_sentinel_findings_project_id", "project_id"),)
+
+
+class MemoryTombstone(Base):
+    """Deletion marker for delta sync. Carries no content, by design."""
+    __tablename__ = "memory_tombstones"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    memory_id = Column(UUID(as_uuid=True), nullable=False)  # not an FK: row is gone
+    kind = Column(String(32), nullable=True)
+    deleted_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (Index("ix_memory_tombstones_user_deleted", "user_id", "deleted_at"),)
+
+
+class GraphEntity(Base):
+    """Knowledge-graph node (Phase 5), owner-scoped, provenance on every row."""
+    __tablename__ = "graph_entities"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    project_id = Column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=True)
+    entity_type = Column(String(32), nullable=False)
+    # project|component|file|dependency|endpoint|memory|decision|incident|service|symbol
+    name = Column(String(512), nullable=False)
+    attributes = Column(JSON, nullable=True)
+    source = Column(String(128), nullable=False, default="user")  # provenance
+    confidence = Column(Float, nullable=False, default=1.0)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now(), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("user_id", "project_id", "entity_type", "name",
+                         name="uq_graph_entity_owner_project_type_name"),
+        Index("ix_graph_entities_user_id", "user_id"),
+    )
+
+
+class GraphRelation(Base):
+    """Knowledge-graph edge (Phase 5) with provenance/confidence."""
+    __tablename__ = "graph_relations"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    project_id = Column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=True)
+    source_entity_id = Column(UUID(as_uuid=True), ForeignKey("graph_entities.id", ondelete="CASCADE"), nullable=False)
+    target_entity_id = Column(UUID(as_uuid=True), ForeignKey("graph_entities.id", ondelete="CASCADE"), nullable=False)
+    relation_type = Column(String(64), nullable=False)
+    source = Column(String(128), nullable=False, default="user")  # provenance
+    confidence = Column(Float, nullable=False, default=1.0)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now(), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("user_id", "source_entity_id", "target_entity_id",
+                         "relation_type", name="uq_graph_relation_owner_edge"),
+        Index("ix_graph_relations_user_id", "user_id"),
+        Index("ix_graph_relations_source", "source_entity_id"),
+        Index("ix_graph_relations_target", "target_entity_id"),
+    )
+
+
+class OutcomeRecord(Base):
+    """Verified-outcome ledger (Phase 5). Evidence is stored as a hash
+    only; statistics are computed from these real records, never invented.
+    No silent retraining / prompt or policy mutation is driven from here."""
+    __tablename__ = "outcome_ledger"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    task_id = Column(UUID(as_uuid=True), ForeignKey("agent_tasks.id", ondelete="SET NULL"), nullable=True)
+    project_id = Column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
+    tool = Column(String(128), nullable=True)
+    approach = Column(String(255), nullable=True)
+    verdict = Column(String(16), nullable=False)  # success|failure|partial
+    evidence_hash = Column(String(64), nullable=False)  # sha256 hex, content not stored
+    notes = Column(Text, nullable=True)  # redacted on write
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (Index("ix_outcome_ledger_user_created", "user_id", "created_at"),)

@@ -258,3 +258,39 @@ def test_scan_unit_placeholder_and_risky_patterns(tmp_path):
     assert {"shell_true", "yaml_unsafe_load"} <= rules
     assert out["profile"]["tech_debt"]["large_files"] == [
         {"file": "big.py", "lines": 601}]
+
+
+def test_upload_rejected_atomically_no_partial_write(client, two_users,
+                                                     sandbox):
+    """Phase 5 audit regression: a bad path late in an upload list must
+    not leave earlier files written, and '.' must not resolve to the
+    sandbox directory itself."""
+    t = two_users["user1_token"]
+    pid = _project(client, t, files=None)
+    r = client.post(f"/api/v1/engineering/projects/{pid}/files",
+                    headers=_h(t), json={"files": [
+                        {"path": "good.py", "content": "x = 1\n"},
+                        {"path": "../escape.py", "content": "x = 2\n"}]})
+    assert r.status_code in (403, 422)
+    assert not list(sandbox.rglob("good.py"))  # nothing was written
+    r = client.post(f"/api/v1/engineering/projects/{pid}/files",
+                    headers=_h(t), json={"files": [
+                        {"path": ".", "content": "x = 1\n"}]})
+    assert r.status_code in (403, 422)
+
+
+def test_twin_dependency_nodes_deduplicated():
+    """Phase 5 audit regression: same dependency in two manifests must
+    produce one twin node, not duplicate ids."""
+    from core.engineering import digital_twin
+    profile = {"components": [], "inventory": [], "import_graph": {},
+               "dependencies": [
+                   {"name": "fastapi", "ecosystem": "pypi",
+                    "spec": "==1", "pinned": True},
+                   {"name": "fastapi", "ecosystem": "pypi",
+                    "spec": "==1", "pinned": True}],
+               "circular_dependencies": [], "scanned_at": None}
+    twin = digital_twin(profile)
+    ids = [n["id"] for n in twin["nodes"]]
+    assert ids.count("dependency:pypi:fastapi") == 1
+    assert len(ids) == len(set(ids))

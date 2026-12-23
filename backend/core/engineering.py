@@ -418,8 +418,13 @@ def digital_twin(profile: dict) -> dict:
         top = f.split("/")[0] if "/" in f else "(root)"
         edges.append({"from": f"component:{top}", "to": f"file:{f}",
                       "type": "contains"})
+    seen_deps = set()
     for dep in profile.get("dependencies", []):
-        nodes.append({"id": f"dependency:{dep['ecosystem']}:{dep['name']}",
+        dep_id = f"dependency:{dep['ecosystem']}:{dep['name']}"
+        if dep_id in seen_deps:
+            continue
+        seen_deps.add(dep_id)
+        nodes.append({"id": dep_id,
                       "type": "dependency", "name": dep["name"],
                       "spec": dep["spec"], "pinned": dep["pinned"]})
     return {"nodes": nodes, "edges": edges,

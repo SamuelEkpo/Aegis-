@@ -177,6 +177,13 @@ export const api = {
   projectFindings: (id: string) => req<any[]>(`/api/v1/engineering/projects/${id}/findings`),
   projectNotes: (id: string) => req<any[]>(`/api/v1/engineering/projects/${id}/notes`),
   addProjectNote: (id: string, kind: string, title: string) => req<any>(`/api/v1/engineering/projects/${id}/notes`, { method: 'POST', body: JSON.stringify({ kind, title }) }),
+  // Phase 5 memory (lexical BM25 search; no embeddings claimed)
+  memories: () => req<any[]>('/api/v1/memory/memories'),
+  searchMemories: (q: string) => req<any>(`/api/v1/memory/memories/search?q=${encodeURIComponent(q)}`),
+  createMemory: (content: string, kind: string) => req<any>('/api/v1/memory/memories', { method: 'POST', body: JSON.stringify({ content, kind, source: 'pwa' }) }),
+  deleteMemory: (id: string) => req<void>(`/api/v1/memory/memories/${id}`, { method: 'DELETE' }),
+  exportMemories: () => req<any>('/api/v1/memory/memories/export'),
+  outcomeStats: () => req<any>('/api/v1/memory/outcomes/stats'),
   voiceStatus: () => req<any>('/api/v1/voice/status'),
   health: () => req<any>('/health'),
 };
