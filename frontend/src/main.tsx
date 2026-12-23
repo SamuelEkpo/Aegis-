@@ -90,6 +90,10 @@ function App() {
   const [memKind, setMemKind] = useState('conversation');
   const [memQuery, setMemQuery] = useState('');
   const [memStats, setMemStats] = useState<any>(null);
+  const [pairingCode, setPairingCode] = useState<any>(null);
+  const [handoffCode, setHandoffCode] = useState<any>(null);
+  const [handoffInput, setHandoffInput] = useState('');
+  const [notes, setNotes] = useState<any>(null);
   const [speak, setSpeak] = useState(false);
   const [listening, setListening] = useState(false);
   const online = useOnline();
@@ -134,7 +138,7 @@ function App() {
   async function load() {
     try {
       if (tab === 'tasks') setItems(await api.tasks());
-      else if (tab === 'devices') { setItems(await api.devices()); setSessions((await api.sessions()).sessions); setHalted((await api.emergencyStatus()).execution_halted); }
+      else if (tab === 'devices') { setItems(await api.devices()); setSessions((await api.sessions()).sessions); setHalted((await api.emergencyStatus()).execution_halted); setNotes(await api.notifications().catch(() => null)); }
       else if (tab === 'chat') setItems(await api.conversations());
       else if (tab === 'approvals') setApprovals((await api.approvals()).approvals);
       else if (tab === 'projects') setItems(await api.projects());
@@ -300,8 +304,28 @@ function App() {
         {memStats && <p className="hint">Verified outcomes recorded: {memStats.total_records}{memStats.success_rate !== null ? ` · success rate ${(memStats.success_rate * 100).toFixed(0)}%` : ' · no verified outcomes yet'}</p>}
       </section>}
       {tab === 'devices' && <section><h2>Devices &amp; sessions</h2>
+        <p className="hint">Web PWA + Galaxy A32 only — no Windows/desktop client. Pair the phone with a single-use code; commands are allowlisted (notify / status / sync / open-app request), never shell or accessibility automation.</p>
         <button onClick={async () => { try { await api.registerDevice(); load(); } catch (e: any) { setErr(e.message); } }}>Register this device</button>
-        {items.map((i) => <article key={i.id}>{i.device_name} — {i.device_status}</article>)}
+        <button className="ghost" onClick={async () => { try { setPairingCode(await api.createPairingCode()); } catch (e: any) { setErr(e.message); } }}>Pair phone (new code)</button>
+        {pairingCode && <article><strong>Pairing code: {pairingCode.code}</strong><br /><small>Enter on the phone within 10 minutes — single use, shown once. Permissions: {pairingCode.permissions.join(', ')}</small></article>}
+        {items.length === 0 && <p className="hint">No devices registered yet.</p>}
+        {items.map((i) => <article key={i.id}><strong>{i.device_name}</strong> — {i.platform} · {i.device_status}{i.online ? ' · online' : ''} · trust {i.trust_level}{i.paired ? ' · paired' : ''}<br />
+          <small>Permissions: {(i.permissions || []).join(', ') || 'none'} · last seen {i.last_seen_at || 'never'}{i.battery_percent != null ? ` · battery ${i.battery_percent}%` : ''}</small><br />
+          {i.device_status !== 'revoked' && <>
+            <button className="ghost" onClick={async () => { try { await api.queueDeviceCommand(i.id, 'get_status'); setErr(''); } catch (e: any) { setErr(e.message); } }}>Request status</button>
+            <button className="ghost" onClick={async () => { try { await api.queueDeviceCommand(i.id, 'notify', { title: 'AEGIS', body: 'Hello from your command centre' }); setErr(''); } catch (e: any) { setErr(e.message); } }}>Send notification</button>
+            <button className="ghost" onClick={async () => { try { await api.revokeDevice(i.id); load(); } catch (e: any) { setErr(e.message); } }}>Revoke device</button>
+          </>}
+        </article>)}
+        <h3>Session handoff (web ↔ phone)</h3>
+        <button className="ghost" onClick={async () => { try { setHandoffCode(await api.createHandoff(conversationId)); } catch (e: any) { setErr(e.message); } }}>Hand off to phone</button>
+        {handoffCode && <article><strong>Handoff code:</strong> <code>{handoffCode.code}</code><br /><small>Single use, 10 minutes. Transfers the conversation reference only — never credentials.</small></article>}
+        <input value={handoffInput} onChange={(e) => setHandoffInput(e.target.value)} placeholder="Paste a handoff code from the other device" />
+        <button className="ghost" disabled={!handoffInput.trim()} onClick={async () => { try { const r = await api.redeemHandoff(handoffInput.trim()); if (r.conversation_id) { setConversationId(r.conversation_id); setTab('home'); } setHandoffInput(''); } catch (e: any) { setErr(e.message); } }}>Redeem handoff</button>
+        <h3>Notifications{notes ? ` (${notes.unread_count} unread)` : ''}</h3>
+        {notes && notes.notifications.length === 0 && <p className="hint">No notifications yet. Task completions and approval requests land here.</p>}
+        {notes && notes.notifications.map((n: any) => <article key={n.id}><strong>[{n.kind}]</strong> {n.title}{n.body ? <><br /><small>{n.body}</small></> : ''}{!n.read && <><br /><button className="ghost" onClick={async () => { try { await api.markNotificationRead(n.id); load(); } catch (e: any) { setErr(e.message); } }}>Mark read</button></>}</article>)}
+        {notes && notes.unread_count > 0 && <button className="ghost" onClick={async () => { try { await api.markAllNotificationsRead(); load(); } catch (e: any) { setErr(e.message); } }}>Mark all read</button>}
         <h3>Signed-in sessions</h3>
         {sessions.map((x) => <article key={x.session_id}>{x.device_label || 'Unknown device'} · {x.platform || ''}{x.current ? ' · this device' : ''}
           {!x.current && <button className="ghost" onClick={async () => { try { await api.revokeSession(x.session_id); load(); } catch (e: any) { setErr(e.message); } }}>Sign out</button>}</article>)}

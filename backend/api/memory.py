@@ -112,7 +112,10 @@ def _owner_memories(session, user, *, include_superseded=False,
 @router.post("/memories", status_code=201)
 def create_memory(body: MemoryCreate, session: SessionDep,
                   current_user: CurrentUserDep):
-    _check_secret(body.content, body.title)
+    # Phase 6 audit fix: tags/source are stored and exported too, so a
+    # secret smuggled in a tag must be rejected like one in content.
+    _check_secret(body.content, body.title, body.source,
+                  " ".join(body.tags or []))
     project = _project(session, current_user, body.project_id)
     now = _now()
     m = Memory(user_id=current_user.id, kind=body.kind,
@@ -268,7 +271,7 @@ def update_memory(memory_id: uuid.UUID, body: MemoryUpdate,
         raise HTTPException(409, f"Version conflict: memory is at version "
                                  f"{m.version}, client expected "
                                  f"{body.expected_version}. Re-sync and retry.")
-    _check_secret(body.content, body.title)
+    _check_secret(body.content, body.title, " ".join(body.tags or []))
     data = body.model_dump(exclude_unset=True, exclude={"expected_version"})
     for field, value in data.items():
         if field == "tags" and value is not None:
@@ -296,7 +299,8 @@ def correct_memory(memory_id: uuid.UUID, body: MemoryCorrect,
             and body.expected_version != old.version:
         raise HTTPException(409, f"Version conflict: memory is at version "
                                  f"{old.version}")
-    _check_secret(body.content, body.title)
+    _check_secret(body.content, body.title, body.source,
+                  " ".join(body.tags or []))
     now = _now()
     new = Memory(user_id=current_user.id, kind=old.kind,
                  memory_type=old.kind, project_id=old.project_id,
@@ -450,7 +454,8 @@ def _upsert_relation(session, user, src, tgt, relation_type, project_id=None,
 @router.post("/graph/entities", status_code=201)
 def create_entity(body: GraphEntityCreate, session: SessionDep,
                   current_user: CurrentUserDep):
-    _check_secret(body.name)
+    _check_secret(body.name, body.source,
+                  json.dumps(body.attributes or {}, default=str))
     project = _project(session, current_user, body.project_id)
     e = _upsert_entity(session, current_user, body.entity_type,
                        body.name.strip(),
@@ -746,6 +751,13 @@ def outcome_from_task(task_id: uuid.UUID, session: SessionDep,
     if task.status not in ("completed", "failed"):
         raise HTTPException(409, f"Task is {task.status}; no verified "
                                  "outcome yet")
+    # Phase 6 audit fix: replaying from-task must not inflate the
+    # ledger/stats with duplicate records for the same task.
+    existing = session.execute(select(OutcomeRecord).where(
+        OutcomeRecord.user_id == current_user.id,
+        OutcomeRecord.task_id == task.id)).scalars().first()
+    if existing is not None:
+        return _outcome_pub(existing)
     evidence = json.dumps({"task_id": str(task.id), "status": task.status,
                            "result": task.result, "error": task.error},
                           sort_keys=True, default=str)

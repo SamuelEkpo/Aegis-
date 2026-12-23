@@ -58,6 +58,18 @@ class Device(Base):
     platform = Column(String(64), nullable=False)  # e.g., "android", "linux"
     platform_version = Column(String(32), nullable=True)
     device_status = Column(String(32), default="online", nullable=False)
+    # Phase 6 device ecosystem. Only hashes are stored: the raw device
+    # fingerprint / pairing code / device credential never touch the DB.
+    fingerprint_hash = Column(String(64), nullable=True, index=True)
+    trust_level = Column(String(16), nullable=False, default="registered")
+    # registered|paired|trusted|unverified
+    permissions = Column(JSON, nullable=False, default=list)
+    credential_hash = Column(String(64), nullable=True, index=True)
+    credential_expires_at = Column(DateTime(timezone=True), nullable=True)
+    paired_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    app_version = Column(String(64), nullable=True)
+    battery_percent = Column(Integer, nullable=True)
     last_seen_at = Column(
         DateTime(timezone=True), default=func.now(), nullable=False
     )
@@ -461,3 +473,133 @@ class OutcomeRecord(Base):
     notes = Column(Text, nullable=True)  # redacted on write
     created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
     __table_args__ = (Index("ix_outcome_ledger_user_created", "user_id", "created_at"),)
+
+
+class PairingCode(Base):
+    """Short-lived single-use device pairing code (Phase 6). Hash only."""
+    __tablename__ = "pairing_codes"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    code_hash = Column(String(64), nullable=False, unique=True, index=True)
+    platform = Column(String(64), nullable=True)  # intended platform, if pinned
+    permissions = Column(JSON, nullable=False, default=list)
+    trust_level = Column(String(16), nullable=False, default="paired")
+    status = Column(String(16), nullable=False, default="pending")  # pending|redeemed|expired|revoked
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    redeemed_at = Column(DateTime(timezone=True), nullable=True)
+    device_id = Column(UUID(as_uuid=True), ForeignKey("devices.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (Index("ix_pairing_codes_user_id", "user_id"),)
+
+
+class CodeAttempt(Base):
+    """Failed code-redemption attempts for rate limiting (Phase 6).
+    The source IP is stored hashed, never raw."""
+    __tablename__ = "code_attempts"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    kind = Column(String(16), nullable=False)  # pairing|handoff
+    ip_hash = Column(String(64), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (Index("ix_code_attempts_kind_ip_created", "kind", "ip_hash", "created_at"),)
+
+
+class DeviceCommand(Base):
+    """Queued allowlisted command for a paired device (Phase 6). No shell,
+    no accessibility automation: command_type is a closed allowlist and
+    payloads are validated per type in core/devices.py."""
+    __tablename__ = "device_commands"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    device_id = Column(UUID(as_uuid=True), ForeignKey("devices.id", ondelete="CASCADE"), nullable=False)
+    command_type = Column(String(32), nullable=False)
+    payload = Column(JSON, nullable=False, default=dict)
+    risk_level = Column(Integer, nullable=False, default=0)
+    status = Column(String(16), nullable=False, default="queued")
+    # queued|dispatched|completed|failed|expired|cancelled
+    idempotency_key = Column(String(128), nullable=True)
+    result = Column(JSON, nullable=True)  # device-reported, labelled as such
+    error = Column(Text, nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    dispatched_at = Column(DateTime(timezone=True), nullable=True)
+    acked_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key", name="uq_device_command_user_idem"),
+        Index("ix_device_commands_device_status", "device_id", "status"),
+        Index("ix_device_commands_user_id", "user_id"),
+    )
+
+
+class SessionHandoff(Base):
+    """Web<->phone session handoff (Phase 6). Transfers a conversation/task
+    context reference only -- never credentials or tokens. Hash only."""
+    __tablename__ = "session_handoffs"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    code_hash = Column(String(64), nullable=False, unique=True, index=True)
+    source_platform = Column(String(16), nullable=False)  # web|android
+    target_platform = Column(String(16), nullable=False)  # web|android
+    source_session_id = Column(UUID(as_uuid=True), nullable=True)
+    conversation_id = Column(UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True)
+    task_id = Column(UUID(as_uuid=True), ForeignKey("agent_tasks.id", ondelete="SET NULL"), nullable=True)
+    context = Column(JSON, nullable=True)  # bounded, secret-checked note
+    status = Column(String(16), nullable=False, default="pending")  # pending|redeemed|expired|revoked
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    redeemed_at = Column(DateTime(timezone=True), nullable=True)
+    redeemed_session_id = Column(UUID(as_uuid=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (Index("ix_session_handoffs_user_id", "user_id"),)
+
+
+class Notification(Base):
+    """In-app notification inbox (Phase 6), owner-scoped, optionally
+    device-targeted. dedupe_key makes hooks idempotent per event."""
+    __tablename__ = "notifications"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    device_id = Column(UUID(as_uuid=True), ForeignKey("devices.id", ondelete="SET NULL"), nullable=True)
+    kind = Column(String(32), nullable=False)  # task_completed|task_failed|approval_needed|device|system|info
+    title = Column(String(255), nullable=False)
+    body = Column(Text, nullable=True)
+    ref_type = Column(String(32), nullable=True)  # task|approval|device|job|handoff
+    ref_id = Column(UUID(as_uuid=True), nullable=True)
+    dedupe_key = Column(String(160), nullable=True)
+    read_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("user_id", "dedupe_key", name="uq_notification_user_dedupe"),
+        Index("ix_notifications_user_read_created", "user_id", "read_at", "created_at"),
+    )
+
+
+class ExecutionJob(Base):
+    """Bounded remote-execution job (Phase 6). Server jobs run allowlisted
+    tools through the Phase 1 policy/approval path; device jobs are claimed
+    by a paired device credential and their result is device-reported,
+    never presented as server-verified execution."""
+    __tablename__ = "execution_jobs"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    device_id = Column(UUID(as_uuid=True), ForeignKey("devices.id", ondelete="SET NULL"), nullable=True)
+    target = Column(String(16), nullable=False, default="server")  # server|device
+    tool = Column(String(128), nullable=False)
+    arguments = Column(JSON, nullable=False, default=dict)
+    risk_level = Column(Integer, nullable=False, default=0)
+    status = Column(String(24), nullable=False, default="queued")
+    # queued|claimed|awaiting_approval|completed|failed|cancelled|expired
+    idempotency_key = Column(String(128), nullable=True)
+    approval_id = Column(UUID(as_uuid=True), nullable=True)
+    result = Column(JSON, nullable=True)
+    error = Column(Text, nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    max_attempts = Column(Integer, nullable=False, default=3)
+    claimed_at = Column(DateTime(timezone=True), nullable=True)
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key", name="uq_execution_job_user_idem"),
+        Index("ix_execution_jobs_user_status", "user_id", "status"),
+        Index("ix_execution_jobs_device_status", "device_id", "status"),
+    )

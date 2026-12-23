@@ -339,3 +339,80 @@ class ContextRequest(BaseModel):
     tags: List[str] = Field(default_factory=list, max_length=20)
     char_budget: int = Field(4000, ge=200, le=20000)
     limit: int = Field(10, ge=1, le=50)
+
+# --- Phase 6 device ecosystem ---
+class DeviceRegister(BaseModel):
+    device_name: str = Field(..., min_length=1, max_length=128)
+    device_type: str = Field("web", max_length=64)
+    platform: Literal["web", "android"] = "web"
+    platform_version: Optional[str] = Field(None, max_length=32)
+    # Preferred: client-side sha256 hex so the raw identifier never
+    # leaves the device. Raw fingerprint is accepted, hashed server-side
+    # and never stored.
+    fingerprint_hash: Optional[str] = Field(None, pattern=r"^[0-9a-fA-F]{64}$")
+    fingerprint: Optional[str] = Field(None, min_length=8, max_length=256)
+
+class DeviceUpdate(BaseModel):
+    device_name: Optional[str] = Field(None, min_length=1, max_length=128)
+    trust_level: Optional[Literal["unverified", "registered", "paired", "trusted"]] = None
+    permissions: Optional[List[str]] = Field(None, max_length=10)
+
+class PairingCodeCreate(BaseModel):
+    platform: Optional[Literal["web", "android"]] = None
+    permissions: List[str] = Field(default_factory=lambda: ["notify", "status", "sync"], max_length=10)
+    trust_level: Literal["paired", "trusted"] = "paired"
+
+class PairingRedeem(BaseModel):
+    code: str = Field(..., min_length=6, max_length=64)
+    device_name: str = Field(..., min_length=1, max_length=128)
+    platform: Literal["web", "android"]
+    platform_version: Optional[str] = Field(None, max_length=32)
+    fingerprint_hash: Optional[str] = Field(None, pattern=r"^[0-9a-fA-F]{64}$")
+    fingerprint: Optional[str] = Field(None, min_length=8, max_length=256)
+    permissions: Optional[List[str]] = Field(None, max_length=10)
+
+class Heartbeat(BaseModel):
+    app_version: Optional[str] = Field(None, max_length=64)
+    battery_percent: Optional[int] = Field(None, ge=0, le=100)
+    status: Optional[Literal["online", "offline"]] = None
+
+class DeviceCommandCreate(BaseModel):
+    command_type: str = Field(..., max_length=32)
+    payload: dict = Field(default_factory=dict)
+    idempotency_key: Optional[str] = Field(None, max_length=128)
+    confirmed: bool = False  # owner confirmation for risk>=3 commands
+    ttl_minutes: int = Field(15, ge=1, le=120)
+
+class CommandAck(BaseModel):
+    status: Literal["completed", "failed"]
+    result: Optional[dict] = None
+    error: Optional[str] = Field(None, max_length=1000)
+
+class HandoffCreate(BaseModel):
+    source_platform: Literal["web", "android"]
+    target_platform: Literal["web", "android"]
+    conversation_id: Optional[str] = None
+    task_id: Optional[str] = None
+    note: Optional[str] = Field(None, max_length=500)
+
+class HandoffRedeem(BaseModel):
+    code: str = Field(..., min_length=8, max_length=128)
+
+class ExecutionJobCreate(BaseModel):
+    tool: str = Field(..., max_length=128)
+    arguments: dict = Field(default_factory=dict)
+    target: Literal["server", "device"] = "server"
+    device_id: Optional[str] = None
+    idempotency_key: Optional[str] = Field(None, max_length=128)
+    confirmed: bool = False  # owner confirmation for risk>=3 device jobs
+
+class JobComplete(BaseModel):
+    status: Literal["completed", "failed"]
+    result: Optional[dict] = None
+    error: Optional[str] = Field(None, max_length=1000)
+
+class NotificationCreate(BaseModel):
+    kind: Literal["info", "system", "device"] = "info"
+    title: str = Field(..., min_length=1, max_length=255)
+    body: Optional[str] = Field(None, max_length=1000)
+    device_id: Optional[str] = None

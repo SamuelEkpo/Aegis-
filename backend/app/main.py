@@ -20,6 +20,7 @@ from api.tools import router as tools_router
 from api.voice import router as voice_router
 from api.engineering import router as engineering_router
 from api.memory import router as memory_router
+from api.notifications import router as notifications_router
 
 # Initialize database
 init_db()
@@ -55,6 +56,7 @@ app.include_router(tools_router, prefix="/api/v1/tools", tags=["tools"])
 app.include_router(voice_router, prefix="/api/v1/voice", tags=["voice"])
 app.include_router(engineering_router, prefix="/api/v1/engineering", tags=["engineering"])
 app.include_router(memory_router, prefix="/api/v1/memory", tags=["memory"])
+app.include_router(notifications_router, prefix="/api/v1/notifications", tags=["notifications"])
 @app.middleware("http")
 async def security_headers(request, call_next):
     r=await call_next(request)

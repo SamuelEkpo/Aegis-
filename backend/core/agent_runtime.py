@@ -24,6 +24,7 @@ from sqlalchemy import select
 
 from core.audit import record_audit
 from core.config import settings
+from core.notifications import create_notification
 from core.policy import decide_tool
 from db.models import AgentTask, ApprovalRequest, TaskStep
 
@@ -169,6 +170,12 @@ def run_task(session, user, task):
             record_audit(session, user.id, "agent_task",
                          f"task {task.id} awaiting approval", "approval_required",
                          {"task_id": str(task.id), "approval_id": str(rec.id)})
+            create_notification(
+                session, user.id, "approval_needed",
+                f"Approval needed: {step.tool_name}",
+                f"Task '{task.title}' is waiting for your approval.",
+                ref_type="approval", ref_id=rec.id,
+                dedupe_key=f"approval-needed:{rec.id}")
             return task
 
         step.attempts += 1
@@ -206,4 +213,10 @@ def run_task(session, user, task):
     session.add(task); session.commit()
     record_audit(session, user.id, "agent_task", f"task {task.id} {task.status}",
                  "success" if ok else "failed", {"task_id": str(task.id)})
+    create_notification(
+        session, user.id,
+        "task_completed" if ok else "task_failed",
+        f"Task {task.status}: {task.title}",
+        task.error, ref_type="task", ref_id=task.id,
+        dedupe_key=f"task-{task.status}:{task.id}")
     return task

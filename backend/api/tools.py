@@ -11,6 +11,7 @@ from sqlalchemy import select, update
 from db.models import AuditEvent, AgentTask, ApprovalRequest
 from core.policy import decide_tool
 from core.audit import record_audit
+from core.notifications import create_notification
 from api.deps import SessionDep, CurrentUserDep
 router=APIRouter(tags=["tools"])
 # risk 0-5; >=3 requires a server-side ApprovalRequest (bound user/tool/args,
@@ -96,6 +97,11 @@ def execute(req:ToolRequest,session:SessionDep,current_user:CurrentUserDep):
             expires_at=datetime.now(timezone.utc)+timedelta(minutes=settings.approval_ttl_minutes))
         session.add(rec); session.commit(); session.refresh(rec)
         _audit(session,current_user,req.tool,"approval_required")
+        create_notification(session,current_user.id,"approval_needed",
+            f"Approval needed: {req.tool}",
+            "A high-risk tool request is waiting for your approval.",
+            ref_type="approval",ref_id=rec.id,
+            dedupe_key=f"approval-needed:{rec.id}")
         return {"status":"approval_required","tool":req.tool,"risk_level":risk,"executed":False,
                 "approval_id":str(rec.id),"expires_at":rec.expires_at.isoformat()}
     return _run_tool(req.tool,req.arguments,session,current_user)

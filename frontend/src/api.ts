@@ -163,7 +163,26 @@ export const api = {
   createTask: (title: string, description: string) => req<any>('/api/v1/agent/tasks', { method: 'POST', body: JSON.stringify({ title, description, steps: [{ tool_name: 'get_system_status' }] }) }),
   runTask: (id: string) => req<any>(`/api/v1/agent/tasks/${id}/run`, { method: 'POST' }),
   devices: () => req<any[]>('/api/v1/devices/'),
-  registerDevice: () => req<any>('/api/v1/devices/register', { method: 'POST', body: JSON.stringify({ device_name: navigator.userAgent.slice(0, 60), device_type: 'web', platform: 'web' }) }),
+  registerDevice: async () => {
+    // Stable per-install fingerprint: only its sha256 leaves the browser.
+    let installId = localStorage.getItem('aegis_install_id');
+    if (!installId) { installId = crypto.randomUUID(); localStorage.setItem('aegis_install_id', installId); }
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('aegis-device-fp:' + installId));
+    const fingerprint_hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    return req<any>('/api/v1/devices/register', { method: 'POST', body: JSON.stringify({ device_name: navigator.userAgent.slice(0, 60), device_type: 'web', platform: 'web', fingerprint_hash }) });
+  },
+  // Phase 6 device ecosystem: pairing, revoke, commands, handoff, inbox.
+  createPairingCode: () => req<any>('/api/v1/devices/pairing-codes', { method: 'POST', body: JSON.stringify({ platform: 'android', permissions: ['notify', 'status', 'sync'] }) }),
+  revokeDevice: (id: string) => req<any>(`/api/v1/devices/${id}/revoke`, { method: 'POST' }),
+  queueDeviceCommand: (id: string, command_type: string, payload: any = {}, confirmed = false) =>
+    req<any>(`/api/v1/devices/${id}/commands`, { method: 'POST', body: JSON.stringify({ command_type, payload, confirmed }) }),
+  deviceCommands: (id: string) => req<any[]>(`/api/v1/devices/${id}/commands`),
+  createHandoff: (conversationId?: string | null) => req<any>('/api/v1/devices/handoffs', { method: 'POST', body: JSON.stringify({ source_platform: 'web', target_platform: 'android', ...(conversationId ? { conversation_id: conversationId } : {}) }) }),
+  redeemHandoff: (code: string) => req<any>('/api/v1/devices/handoffs/redeem', { method: 'POST', body: JSON.stringify({ code }) }),
+  notifications: () => req<any>('/api/v1/notifications'),
+  markNotificationRead: (id: string) => req<any>(`/api/v1/notifications/${id}/read`, { method: 'POST' }),
+  markAllNotificationsRead: () => req<any>('/api/v1/notifications/read-all', { method: 'POST' }),
+  jobs: () => req<any[]>('/api/v1/devices/jobs'),
   tools: () => req<any>('/api/v1/tools'),
   executeTool: (tool: string, args: any = {}) => req<any>('/api/v1/tools/execute', { method: 'POST', body: JSON.stringify({ tool, arguments: args }) }),
   approvals: () => req<any>('/api/v1/tools/approvals'),

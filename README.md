@@ -3,7 +3,7 @@
 **Autonomous Executive & General Intelligence System**
 **Direction (2.0): AI Engineering Operating System — phone/web first. No Windows client.**
 
-Status: **v0.4.0 PWA live on `main`; AEGIS 2.0 Phases 0–5 on branch `aegis-v2` (not deployed).**
+Status: **v0.4.0 PWA live on `main`; AEGIS 2.0 Phases 0–6 on branch `aegis-v2` (not deployed).**
 This README supersedes the Milestone 0 text that claimed "no application code yet" — that was false at main `95f9d15`.
 
 ## What exists today (verified in repo, 23 Dec 2026)
@@ -24,6 +24,16 @@ This README supersedes the Milestone 0 text that claimed "no application code ye
   knowledge graph from project scans, verified-outcome ledger, bounded context assembly, and
   delta sync with version-conflict 409 (`docs/v2/19_PHASE5_MEMORY.md`). No repo cloning, no
   SCA/vulnerability feed.
+- Device ecosystem on `aegis-v2` (Phase 6, not deployed): owner-scoped device registry
+  (web/android only, fingerprint hash only), single-use hashed pairing codes with
+  rate-limited redeem, hashed revocable device credentials, allowlisted device command
+  queue (notify/status/sync/open-app request — no shell/accessibility) blocked by
+  emergency stop, web↔phone session handoff (context reference only, never credentials),
+  in-app notification inbox with task/approval hooks, and a bounded execution-job queue
+  (server jobs via policy/approval with an honestly labelled inline worker stub; device
+  jobs claimed by credential, results device-reported)
+  (`docs/v2/20_PHASE6_DEVICE_ECOSYSTEM.md`). No push notifications, no background daemon,
+  Android pairing code statically reviewed only — APK/A32 proof still pending.
 - React/Vite installable PWA (`frontend/`, v0.4.0): https://aegis-ebon-psi.vercel.app
   Google sign-in proven on Samuel's Galaxy A32 (23 Dec 2026); persistent session, conversation
   continuity, manual voice (SpeechRecognition/TTS). Refresh token is JS-readable in localStorage — known residual risk.
@@ -36,7 +46,7 @@ Multi-agent delegation, embedding/semantic memory retrieval (Phase 5 is lexical 
 pgvector Planned), MCP integrations,
 GitHub clone/PR engineering pipeline (Phase 4 workspace scans uploaded snapshots only),
 httpOnly-cookie auth (opt-in code exists, off until same-site domain), always-on "Hey Aegis" wake word.
-Advanced modules beyond the Phase 4–5 basics are Planned only: Multi-Path Reasoning, Model
+Advanced modules beyond the Phase 4–6 basics are Planned only: Multi-Path Reasoning, Model
 Benchmarking, AI Engineering Team, Simulation Lab, Sentinel full, Digital Twin simulation,
 Engineering Learning Intelligence use of the outcome ledger (`docs/v2/13_ADVANCED_MODULES.md`).
 
