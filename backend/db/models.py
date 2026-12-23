@@ -314,3 +314,53 @@ class ProviderUsage(Base):
     streamed = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
     __table_args__ = (Index("ix_provider_usage_user_created", "user_id", "created_at"),)
+
+
+class Project(Base):
+    """Engineering-workspace project (Phase 4). Files live only in the
+    owner's confined sandbox dir projects/<id>; repo_url is recorded
+    metadata, never fetched/cloned by the server in Phase 4."""
+    __tablename__ = "projects"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    repo_url = Column(String(512), nullable=True)
+    profile = Column(JSON, nullable=True)  # Project DNA scan profile (no secrets)
+    last_scanned_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now(), nullable=False)
+    __table_args__ = (Index("ix_projects_user_id", "user_id"),)
+
+
+class ProjectNote(Base):
+    """Project DNA note: convention / known issue / decision / note."""
+    __tablename__ = "project_notes"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    project_id = Column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    kind = Column(String(32), nullable=False, default="note")
+    title = Column(String(255), nullable=False)
+    body = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now(), nullable=False)
+    __table_args__ = (Index("ix_project_notes_project_id", "project_id"),)
+
+
+class SentinelFinding(Base):
+    """Sentinel basics finding. Secret values are never stored."""
+    __tablename__ = "sentinel_findings"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    project_id = Column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    rule = Column(String(64), nullable=False)
+    kind = Column(String(32), nullable=False)  # secret | sast
+    severity = Column(String(16), nullable=False)
+    file = Column(String(512), nullable=False)
+    line = Column(Integer, nullable=False)
+    message = Column(Text, nullable=False)
+    confidence = Column(String(16), nullable=False, default="likely")
+    status = Column(String(32), nullable=False, default="open")
+    fingerprint = Column(String(64), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (Index("ix_sentinel_findings_project_id", "project_id"),)

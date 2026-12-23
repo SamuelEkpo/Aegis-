@@ -18,6 +18,7 @@ from api.chat import router as chat_router
 from api.agent import router as agent_router
 from api.tools import router as tools_router
 from api.voice import router as voice_router
+from api.engineering import router as engineering_router
 
 # Initialize database
 init_db()
@@ -51,6 +52,7 @@ app.include_router(chat_router, prefix="/api/v1/assistant", tags=["assistant"])
 app.include_router(agent_router, prefix="/api/v1/agent", tags=["agent"])
 app.include_router(tools_router, prefix="/api/v1/tools", tags=["tools"])
 app.include_router(voice_router, prefix="/api/v1/voice", tags=["voice"])
+app.include_router(engineering_router, prefix="/api/v1/engineering", tags=["engineering"])
 @app.middleware("http")
 async def security_headers(request, call_next):
     r=await call_next(request)

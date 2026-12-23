@@ -3,7 +3,7 @@
 **Autonomous Executive & General Intelligence System**
 **Direction (2.0): AI Engineering Operating System — phone/web first. No Windows client.**
 
-Status: **v0.4.0 PWA live on `main`; AEGIS 2.0 Phases 0–2 on branch `aegis-v2` (not deployed).**
+Status: **v0.4.0 PWA live on `main`; AEGIS 2.0 Phases 0–4 on branch `aegis-v2` (not deployed).**
 This README supersedes the Milestone 0 text that claimed "no application code yet" — that was false at main `95f9d15`.
 
 ## What exists today (verified in repo, 23 Dec 2026)
@@ -15,6 +15,11 @@ This README supersedes the Milestone 0 text that claimed "no application code ye
   routing + usage accounting on `aegis-v2` (Phase 2, `docs/v2/16_PHASE2_INTELLIGENCE_GATEWAY.md`),
   env-only keys, honest stored-only reply
   when no provider is configured. **Live provider reply not yet proven** (Railway key value not detected).
+- Agent runtime + engineering workspace on `aegis-v2` (Phases 3–4, not deployed): durable task
+  graph with approval pause/resume + verifier (`docs/v2/17_PHASE3_AGENT_RUNTIME.md`); owner-scoped
+  projects with confined sandbox snapshots, Codebase X-Ray, Project DNA notes, Digital Twin v1,
+  change-impact/regression mapping, Sentinel secret/SAST-lite findings
+  (`docs/v2/18_PHASE4_ENGINEERING_WORKSPACE.md`). No repo cloning, no SCA/vulnerability feed.
 - React/Vite installable PWA (`frontend/`, v0.4.0): https://aegis-ebon-psi.vercel.app
   Google sign-in proven on Samuel's Galaxy A32 (23 Dec 2026); persistent session, conversation
   continuity, manual voice (SpeechRecognition/TTS). Refresh token is JS-readable in localStorage — known residual risk.
@@ -23,8 +28,8 @@ This README supersedes the Milestone 0 text that claimed "no application code ye
 - Backend: https://aegis-production-883ac6d3.up.railway.app (`/health` healthy, trial hosting).
 
 ## What does NOT exist yet (specified, not implemented)
-Durable agent runtime (planner/executor/verifier/recovery), multi-agent delegation, long-term memory
-retrieval, MCP integrations, Project DNA, engineering workspace,
+Multi-agent delegation, long-term memory retrieval, MCP integrations,
+GitHub clone/PR engineering pipeline (Phase 4 workspace scans uploaded snapshots only),
 httpOnly-cookie auth (opt-in code exists, off until same-site domain), always-on "Hey Aegis" wake word, cross-device sync.
 Advanced modules are likewise Planned only: Context Intelligence, Multi-Path Reasoning, Knowledge
 Graph Memory, Model Benchmarking, engineering intelligence suite, AEGIS Sentinel, Project Digital

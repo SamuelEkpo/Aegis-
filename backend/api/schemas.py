@@ -225,3 +225,40 @@ class DeviceCreate(BaseModel):
     device_type: str="android"
     platform: str="android"
     platform_version: Optional[str]=None
+
+
+# --- Phase 4 engineering workspace ---
+class ProjectCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    description: Optional[str] = Field(None, max_length=2000)
+    repo_url: Optional[str] = Field(None, max_length=512)
+
+    @field_validator("repo_url")
+    @classmethod
+    def _repo_url(cls, v):
+        if v is not None and not v.startswith(("https://", "http://")):
+            raise ValueError("repo_url must be an http(s) URL")
+        return v
+
+class ProjectFileIn(BaseModel):
+    path: str = Field(..., min_length=1, max_length=512)
+    content: str = Field(..., max_length=512 * 1024)
+
+class ProjectFilesUpload(BaseModel):
+    files: List[ProjectFileIn] = Field(..., min_length=1, max_length=200)
+
+class ImpactRequest(BaseModel):
+    changed_files: List[str] = Field(..., min_length=1, max_length=200)
+
+class ProjectNoteCreate(BaseModel):
+    kind: Literal["convention", "known_issue", "decision", "note"] = "note"
+    title: str = Field(..., min_length=1, max_length=255)
+    body: Optional[str] = Field(None, max_length=10000)
+
+class ProjectNoteUpdate(BaseModel):
+    kind: Optional[Literal["convention", "known_issue", "decision", "note"]] = None
+    title: Optional[str] = Field(None, min_length=1, max_length=255)
+    body: Optional[str] = Field(None, max_length=10000)
+
+class FindingUpdate(BaseModel):
+    status: Literal["open", "acknowledged", "resolved", "false_positive"]

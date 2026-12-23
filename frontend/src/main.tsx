@@ -81,6 +81,11 @@ function App() {
   const [halted, setHalted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [providers, setProviders] = useState<any[] | null>(null);
+  const [projName, setProjName] = useState('');
+  const [projFilePath, setProjFilePath] = useState('');
+  const [projFileBody, setProjFileBody] = useState('');
+  const [projDetail, setProjDetail] = useState<any>(null);
+  const [noteTitle, setNoteTitle] = useState('');
   const [speak, setSpeak] = useState(false);
   const [listening, setListening] = useState(false);
   const online = useOnline();
@@ -128,6 +133,7 @@ function App() {
       else if (tab === 'devices') { setItems(await api.devices()); setSessions((await api.sessions()).sessions); setHalted((await api.emergencyStatus()).execution_halted); }
       else if (tab === 'chat') setItems(await api.conversations());
       else if (tab === 'approvals') setApprovals((await api.approvals()).approvals);
+      else if (tab === 'projects') setItems(await api.projects());
     } catch (e: any) {
       if (/invalid|expired|unauthor/i.test(e.message)) { clearTokens(); setAuthed(false); }
       setErr(e.message);
@@ -248,6 +254,30 @@ function App() {
       </section>}
       {tab === 'chat' && <section><h2>Conversations</h2>{items.length === 0 && <p className="hint">No conversations yet.</p>}{items.map((i) => <article key={i.id} onClick={() => { setConversationId(i.id); setTab('home'); }}>{i.title || 'Conversation'} · {i.message_count} messages<br /><small>Tap to continue this conversation</small></article>)}</section>}
       {tab === 'tasks' && <section><h2>Tasks</h2><button onClick={async () => { try { await api.createTask('New task', 'Created from AEGIS frontend'); load(); } catch (e: any) { setErr(e.message); } }}>Create task</button>{items.map((i) => <article key={i.id}>{i.title} — {i.status} · risk {i.risk_level}{i.error ? ` · ${i.error}` : ''}<br /><button className="ghost" onClick={async () => { try { await api.runTask(i.id); load(); } catch (e: any) { setErr(e.message); } }}>Run / resume</button></article>)}</section>}
+      {tab === 'projects' && <section><h2>Engineering projects</h2>
+        <p className="hint">Register a project, upload text files into its confined sandbox, then run the Codebase X-Ray + Sentinel scan. Repo URLs are recorded only — nothing is cloned or fetched.</p>
+        <input value={projName} onChange={(e) => setProjName(e.target.value)} placeholder="Project name" />
+        <button disabled={!projName.trim()} onClick={async () => { try { await api.createProject(projName.trim(), ''); setProjName(''); load(); } catch (e: any) { setErr(e.message); } }}>Create project</button>
+        {items.length === 0 && <p className="hint">No projects yet.</p>}
+        {items.map((i) => <article key={i.id}><strong>{i.name}</strong>{i.scanned && i.summary ? ` — ${i.summary.file_count} files, ${i.summary.total_lines} lines, ${i.summary.endpoint_count} endpoints, ${i.summary.finding_count} findings` : ' — not scanned yet'}<br />
+          <button className="ghost" onClick={async () => { try { const r = await api.scanProject(i.id); setProjDetail({ project: r.project, profile: r.profile, findings: await api.projectFindings(i.id), notes: await api.projectNotes(i.id) }); load(); } catch (e: any) { setErr(e.message); } }}>Scan (X-Ray + Sentinel)</button>
+          <button className="ghost" onClick={async () => { try { setProjDetail({ project: i, profile: null, findings: await api.projectFindings(i.id), notes: await api.projectNotes(i.id) }); } catch (e: any) { setErr(e.message); } }}>View findings &amp; DNA</button>
+        </article>)}
+        {projDetail && <article><h3>{projDetail.project.name}</h3>
+          {projDetail.profile && <p className="hint">Languages: {Object.keys(projDetail.profile.languages).join(', ') || 'none'} · TODO/FIXME: {projDetail.profile.tech_debt.todo_fixme_count} · Circular deps: {projDetail.profile.circular_dependencies.length} · Unpinned deps: {projDetail.profile.dependency_intelligence.unpinned_count} (vulnerability status unknown — no SCA feed)</p>}
+          <h4>Sentinel findings ({projDetail.findings.length})</h4>
+          {projDetail.findings.length === 0 && <p className="hint">No findings from the last scan.</p>}
+          {projDetail.findings.slice(0, 20).map((f: any) => <p key={f.id} className="hint">[{f.severity}] {f.rule} — {f.file}:{f.line} ({f.status})</p>)}
+          <h4>Project DNA notes</h4>
+          {projDetail.notes.map((n: any) => <p key={n.id} className="hint">[{n.kind}] {n.title}</p>)}
+          <input value={noteTitle} onChange={(e) => setNoteTitle(e.target.value)} placeholder="Add a DNA note (convention / decision / known issue)" />
+          <button className="ghost" disabled={!noteTitle.trim()} onClick={async () => { try { await api.addProjectNote(projDetail.project.id, 'note', noteTitle.trim()); setNoteTitle(''); setProjDetail({ ...projDetail, notes: await api.projectNotes(projDetail.project.id) }); } catch (e: any) { setErr(e.message); } }}>Add note</button>
+          <h4>Upload a file to this project</h4>
+          <input value={projFilePath} onChange={(e) => setProjFilePath(e.target.value)} placeholder="path e.g. src/main.py" />
+          <textarea value={projFileBody} onChange={(e) => setProjFileBody(e.target.value)} placeholder="File content (text)" rows={4} />
+          <button className="ghost" disabled={!projFilePath.trim()} onClick={async () => { try { await api.uploadProjectFile(projDetail.project.id, projFilePath.trim(), projFileBody); setProjFilePath(''); setProjFileBody(''); } catch (e: any) { setErr(e.message); } }}>Upload file</button>
+        </article>}
+      </section>}
       {tab === 'devices' && <section><h2>Devices &amp; sessions</h2>
         <button onClick={async () => { try { await api.registerDevice(); load(); } catch (e: any) { setErr(e.message); } }}>Register this device</button>
         {items.map((i) => <article key={i.id}>{i.device_name} — {i.device_status}</article>)}
@@ -263,7 +293,7 @@ function App() {
       {err && <p className="err">{err}</p>}
       <InstallButton />
       <ApiSettings onError={setErr} />
-      <nav>{['home', 'chat', 'tasks', 'devices', 'approvals'].map((t) => <button key={t} className={tab === t ? 'active' : 'ghost'} onClick={() => setTab(t)}>{t}</button>)}</nav>
+      <nav>{['home', 'chat', 'tasks', 'projects', 'devices', 'approvals'].map((t) => <button key={t} className={tab === t ? 'active' : 'ghost'} onClick={() => setTab(t)}>{t}</button>)}</nav>
     </main>
   );
 }

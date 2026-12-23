@@ -169,6 +169,14 @@ export const api = {
   approvals: () => req<any>('/api/v1/tools/approvals'),
   approve: (id: string) => req<any>(`/api/v1/tools/approvals/${id}/approve`, { method: 'POST' }),
   deny: (id: string) => req<any>(`/api/v1/tools/approvals/${id}/deny`, { method: 'POST' }),
+  // Phase 4 engineering workspace
+  projects: () => req<any[]>('/api/v1/engineering/projects'),
+  createProject: (name: string, description: string) => req<any>('/api/v1/engineering/projects', { method: 'POST', body: JSON.stringify({ name, description }) }),
+  uploadProjectFile: (id: string, path: string, content: string) => req<any>(`/api/v1/engineering/projects/${id}/files`, { method: 'POST', body: JSON.stringify({ files: [{ path, content }] }) }),
+  scanProject: (id: string) => req<any>(`/api/v1/engineering/projects/${id}/scan`, { method: 'POST' }),
+  projectFindings: (id: string) => req<any[]>(`/api/v1/engineering/projects/${id}/findings`),
+  projectNotes: (id: string) => req<any[]>(`/api/v1/engineering/projects/${id}/notes`),
+  addProjectNote: (id: string, kind: string, title: string) => req<any>(`/api/v1/engineering/projects/${id}/notes`, { method: 'POST', body: JSON.stringify({ kind, title }) }),
   voiceStatus: () => req<any>('/api/v1/voice/status'),
   health: () => req<any>('/health'),
 };
