@@ -11,7 +11,7 @@ This README supersedes the Milestone 0 text that claimed "no application code ye
   tasks (create/list/cancel), devices, 8 allowlisted tools with server-side approval records, audit events,
   rate limiting, security headers, Alembic migrations, Railway deploy config.
 - Provider gateway (`backend/providers/gateway.py`): NVIDIA NIM `z-ai/glm-5.3-flash` primary,
-  Gemini `gemini-2.5-flash` fallback, streaming + structured tool-call proposals + capability/health
+  Gemini `gemini-3.5-flash-lite` fallback, streaming + structured tool-call proposals + capability/health
   routing + usage accounting on `aegis-v2` (Phase 2, `docs/v2/16_PHASE2_INTELLIGENCE_GATEWAY.md`),
   env-only keys, honest stored-only reply
   when no provider is configured. **Live provider reply not yet proven** (Railway key value not detected).

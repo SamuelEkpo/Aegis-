@@ -35,7 +35,9 @@ class Settings(BaseSettings):
     nvidia_nim_model: str = "z-ai/glm-5.3-flash"
     nvidia_nim_base_url: str = "https://integrate.api.nvidia.com/v1"
     gemini_api_key: str = Field(default="", validation_alias=AliasChoices("GEMINI_API_KEY","GOOGLE_GEMINI_API_KEY","GOOGLE_API_KEY","gemini_api_key"))
-    gemini_model: str = "gemini-2.5-flash"
+    # gemini-2.5-flash deprecated 1 Dec 2026 (404 for new keys);
+    # Google routes it to gemini-3.5-flash-lite, the free-tier fallback.
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     default_model_provider: str = "nvidia_nim"
     # GLM-5.3-Flash thinking is always on and first-token latency on the

@@ -332,7 +332,7 @@ class GeminiAdapter(_BaseAdapter):
                  transport=None):
         super().__init__(
             settings.gemini_api_key if api_key is None else api_key,
-            model or settings.gemini_model or "gemini-2.5-flash",
+            model or settings.gemini_model or "gemini-3.5-flash-lite",
             base_url or settings.gemini_base_url,
             timeout or settings.provider_timeout_seconds, transport,
             settings.gemini_cost_per_1k_input_usd,
@@ -348,8 +348,9 @@ class GeminiAdapter(_BaseAdapter):
                                  "parts": [{"text": m["content"]}]})
         if not contents:
             raise ProviderError("no messages to send")
+        # Gemini 3.x deprecates sampling params (temperature ignored,
+        # future 400); omit it. temperature arg kept for gateway parity.
         payload = {"contents": contents, "generationConfig": {
-            "temperature": temperature,
             "maxOutputTokens": max_tokens or settings.provider_max_tokens}}
         if system:
             payload["systemInstruction"] = {"parts": [{"text": "\n".join(system)}]}

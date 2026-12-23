@@ -71,6 +71,28 @@ def test_gemini_adapter_mocked():
     assert (r.provider, r.content) == ("gemini", "hi from gemini")
 
 
+def test_gemini_default_model_not_deprecated():
+    # Regression: gemini-2.5-flash deprecated 1 Dec 2026 and 404s for
+    # new API keys (live AEGIS chat, 23 Dec 2026). Default must be the
+    # current free-tier model, and the 3.x payload must omit the
+    # deprecated temperature sampling parameter.
+    seen = {}
+
+    def handler(request):
+        import json
+        seen["path"] = request.url.path
+        seen.update(json.loads(request.content))
+        return httpx.Response(200, json={"candidates": [
+            {"content": {"parts": [{"text": "ok"}]}}]})
+
+    a = GeminiAdapter(api_key="test-gemini-key",
+                      transport=httpx.MockTransport(handler))
+    assert a.model == "gemini-3.5-flash-lite"
+    assert a.complete(MSGS).content == "ok"
+    assert "/models/gemini-3.5-flash-lite:generateContent" in seen["path"]
+    assert "temperature" not in seen["generationConfig"]
+
+
 def test_fallback_nvidia_500_to_gemini():
     gw = ModelGateway(adapters=[
         NvidiaNimAdapter(api_key="k", transport=httpx.MockTransport(
