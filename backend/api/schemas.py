@@ -68,6 +68,10 @@ class ConversationPublic(BaseModel):
     assistant_message: Optional[str] = None
     provider: Optional[str] = None
     model: Optional[str] = None
+    # Model-proposed tool calls (Phase 2): proposals only, never executed
+    # by the chat path; execution requires policy + approval flow.
+    tool_calls: List[dict] = []
+    usage: Optional[dict] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -79,6 +83,7 @@ class MessageCreate(BaseModel):
     conversation_id: Optional[str] = None
     provider: Optional[str] = None
     model: Optional[str] = None
+    tools: Optional[List[dict]] = None
     @model_validator(mode="after")
     def _content(self):
         if not self.content: self.content=self.message
@@ -177,6 +182,19 @@ class ProviderHealth(BaseModel):
     status: str  # "configured" | "unconfigured" (no live probe)
     configured: bool = False
     latency_ms: Optional[int] = None
+    health: str = "unknown"  # unknown|healthy|degraded|circuit_open
+    consecutive_failures: int = 0
+    capabilities: dict = {}
+
+
+class ProviderUsageSummary(BaseModel):
+    provider: str
+    model: str
+    requests: int = 0
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
+    total_tokens: Optional[int] = None
+    estimated_cost_usd: Optional[float] = None
 
 
 class UsageStats(BaseModel):

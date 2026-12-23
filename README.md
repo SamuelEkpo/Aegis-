@@ -3,7 +3,7 @@
 **Autonomous Executive & General Intelligence System**
 **Direction (2.0): AI Engineering Operating System — phone/web first. No Windows client.**
 
-Status: **v0.4.0 PWA live; AEGIS 2.0 Phase 0 (audit + specification reset) on branch `aegis-v2`.**
+Status: **v0.4.0 PWA live on `main`; AEGIS 2.0 Phases 0–2 on branch `aegis-v2` (not deployed).**
 This README supersedes the Milestone 0 text that claimed "no application code yet" — that was false at main `95f9d15`.
 
 ## What exists today (verified in repo, 23 Dec 2026)
@@ -11,7 +11,9 @@ This README supersedes the Milestone 0 text that claimed "no application code ye
   tasks (create/list/cancel), devices, 8 allowlisted tools with server-side approval records, audit events,
   rate limiting, security headers, Alembic migrations, Railway deploy config.
 - Provider gateway (`backend/providers/gateway.py`): NVIDIA NIM `z-ai/glm-5.3-flash` primary,
-  Gemini `gemini-2.5-flash` fallback, synchronous `complete()`, env-only keys, honest stored-only reply
+  Gemini `gemini-2.5-flash` fallback, streaming + structured tool-call proposals + capability/health
+  routing + usage accounting on `aegis-v2` (Phase 2, `docs/v2/16_PHASE2_INTELLIGENCE_GATEWAY.md`),
+  env-only keys, honest stored-only reply
   when no provider is configured. **Live provider reply not yet proven** (Railway key value not detected).
 - React/Vite installable PWA (`frontend/`, v0.4.0): https://aegis-ebon-psi.vercel.app
   Google sign-in proven on Samuel's Galaxy A32 (23 Dec 2026); persistent session, conversation
@@ -22,8 +24,8 @@ This README supersedes the Milestone 0 text that claimed "no application code ye
 
 ## What does NOT exist yet (specified, not implemented)
 Durable agent runtime (planner/executor/verifier/recovery), multi-agent delegation, long-term memory
-retrieval, MCP integrations, Project DNA, engineering workspace, streaming/structured tool calls,
-per-device sessions + httpOnly-cookie auth, always-on "Hey Aegis" wake word, cross-device sync.
+retrieval, MCP integrations, Project DNA, engineering workspace,
+httpOnly-cookie auth (opt-in code exists, off until same-site domain), always-on "Hey Aegis" wake word, cross-device sync.
 Advanced modules are likewise Planned only: Context Intelligence, Multi-Path Reasoning, Knowledge
 Graph Memory, Model Benchmarking, engineering intelligence suite, AEGIS Sentinel, Project Digital
 Twin, AI Engineering Team, Simulation Lab, Engineering Learning Intelligence (`docs/v2/13_ADVANCED_MODULES.md`).

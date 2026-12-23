@@ -1,7 +1,10 @@
 from providers.gateway import (
-    ChatResult, GeminiAdapter, ModelGateway, NvidiaNimAdapter,
-    ProviderError, ProviderStatus, get_gateway,
+    Capabilities, ChatResult, GeminiAdapter, ModelGateway, NvidiaNimAdapter,
+    ProviderError, ProviderStatus, StreamChunk, ToolCall, Usage,
+    estimate_tokens, get_gateway, prepare_context,
 )
 
-__all__ = ["ChatResult", "GeminiAdapter", "ModelGateway",
-           "NvidiaNimAdapter", "ProviderError", "ProviderStatus", "get_gateway"]
+__all__ = ["Capabilities", "ChatResult", "GeminiAdapter", "ModelGateway",
+           "NvidiaNimAdapter", "ProviderError", "ProviderStatus",
+           "StreamChunk", "ToolCall", "Usage", "estimate_tokens",
+           "get_gateway", "prepare_context"]

@@ -123,6 +123,40 @@ export const api = {
   revoke: () => req<void>('/api/v1/auth/revoke', { method: 'POST' }),
   chat: (content: string, conversationId?: string | null) =>
     req<any>('/api/v1/assistant/chat', { method: 'POST', body: JSON.stringify({ content, ...(conversationId ? { conversation_id: conversationId } : {}) }) }),
+  // Phase 2 streaming chat (SSE). onDelta fires per token chunk; resolves
+  // with the full reply. Throws on transport/provider error so the caller
+  // can fall back to non-streaming chat() only if nothing was received.
+  chatStream: async (content: string, conversationId: string | null | undefined,
+                     onDelta: (text: string) => void) => {
+    const body = JSON.stringify({ content, ...(conversationId ? { conversation_id: conversationId } : {}) });
+    let r = await raw('/api/v1/assistant/chat/stream', { method: 'POST', body }, sessionStorage.getItem('aegis_token'));
+    if (r.status === 401 && await refreshSession()) {
+      r = await raw('/api/v1/assistant/chat/stream', { method: 'POST', body }, sessionStorage.getItem('aegis_token'));
+    }
+    if (!r.ok || !r.body) throw new Error(friendlyError(r.status, await r.text().catch(() => '')));
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '', full = '', provider: string | null = null, model: string | null = null;
+    let convId: string | null = conversationId ?? null, stored = false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        const line = frame.split('\n').find((l) => l.startsWith('data:'));
+        if (!line) continue;
+        let ev: any;
+        try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
+        if (ev.type === 'delta') { full += ev.content ?? ''; provider = ev.provider ?? provider; model = ev.model ?? model; onDelta(full); }
+        else if (ev.type === 'done') { convId = ev.conversation_id ?? convId; provider = ev.provider ?? provider; model = ev.model ?? model; }
+        else if (ev.type === 'stored') { stored = true; convId = ev.conversation_id ?? convId; }
+        else if (ev.type === 'error') throw new Error(ev.detail || 'Model provider unavailable');
+      }
+    }
+    return { assistant_message: full || null, provider, model, id: convId, stored };
+  },
   conversations: () => req<any[]>('/api/v1/assistant/conversations'),
   providers: () => req<any[]>('/api/v1/assistant/providers'),
   tasks: () => req<any[]>('/api/v1/agent/tasks'),

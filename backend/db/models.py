@@ -9,6 +9,7 @@ from sqlalchemy import (
     String,
     Text,
     Integer,
+    Float,
     ForeignKey,
     Index,
     JSON,
@@ -278,3 +279,22 @@ class UserSession(Base):
     created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
     last_used_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
     __table_args__ = (Index("ix_user_sessions_user_id", "user_id"),)
+
+
+class ProviderUsage(Base):
+    """One row per model-provider call (Phase 2 usage accounting).
+    Tokens/cost are nullable: unknown is recorded as unknown, never 0-faked
+    (except request count). No prompt/response content is stored here."""
+    __tablename__ = "provider_usage"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    provider = Column(String(64), nullable=False)
+    model = Column(String(128), nullable=False)
+    prompt_tokens = Column(Integer, nullable=True)
+    completion_tokens = Column(Integer, nullable=True)
+    total_tokens = Column(Integer, nullable=True)
+    latency_ms = Column(Integer, nullable=True)
+    estimated_cost_usd = Column(Float, nullable=True)
+    streamed = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (Index("ix_provider_usage_user_created", "user_id", "created_at"),)

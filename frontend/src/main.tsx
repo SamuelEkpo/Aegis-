@@ -151,7 +151,14 @@ function App() {
     if (!content || busy) return;
     setBusy(true); setState('thinking'); setErr('');
     try {
-      const r = await api.chat(content, conversationId);
+      let streamed = '';
+      let r: any;
+      try {
+        r = await api.chatStream(content, conversationId, (t) => { streamed = t; setReply(t); });
+      } catch (streamErr) {
+        if (streamed) throw streamErr; // partial reply: never resend/splice
+        r = await api.chat(content, conversationId);
+      }
       if (r.id) setConversationId(r.id); // keep one conversation, not one per message
       setMsg(''); setState('success');
       const answer = r.assistant_message ?? 'Saved. No model provider is configured yet, so AEGIS could not generate a reply.';

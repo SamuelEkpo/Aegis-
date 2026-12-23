@@ -39,6 +39,15 @@ class Settings(BaseSettings):
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     default_model_provider: str = "nvidia_nim"
     provider_timeout_seconds: float = 30.0
+    # Phase 2 intelligence gateway
+    provider_max_context_chars: int = 48000
+    provider_circuit_failure_threshold: int = 3
+    provider_circuit_cooldown_seconds: float = 60.0
+    # Cost rates USD per 1k tokens; 0 = unconfigured, cost reported unknown
+    nvidia_cost_per_1k_input_usd: float = 0.0
+    nvidia_cost_per_1k_output_usd: float = 0.0
+    gemini_cost_per_1k_input_usd: float = 0.0
+    gemini_cost_per_1k_output_usd: float = 0.0
 
     # Later providers (optional, also from env)
     openai_api_key: str = ""

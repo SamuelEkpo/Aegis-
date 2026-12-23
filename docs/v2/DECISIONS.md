@@ -20,3 +20,8 @@
   per-device sessions, policy engine, emergency stop, audit hash chain,
   atomic approvals, opt-in httpOnly cookie (off until same-site domain).
   Detail + evidence: `15_PHASE1_SECURE_CORE.md`. No Windows.
+- 2026-12-23 Phase 2 intelligence gateway approved by Samuel ("Continue the
+  project update"): streaming, structured tool-call proposals (never executed
+  by gateway), capability/health routing + circuit breaker, usage accounting,
+  redaction/context budget, benchmark harness. Detail: `16_PHASE2_INTELLIGENCE_GATEWAY.md`.
+  Live provider reply still unproven (Railway key re-paste pending). No Windows.
