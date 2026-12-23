@@ -5,7 +5,7 @@ import './style.css';
 
 declare global { interface Window { google?: any; webkitSpeechRecognition?: any; SpeechRecognition?: any } }
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '197397806274-kkoenbjd8cjr8ds8h394n4ilqg1f962e.apps.googleusercontent.com';
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '2.0.0-rc1';
 
 // PWA: register the service worker (production build only) and check for a
 // newer shell on every launch so the installed app picks up updates.
@@ -77,8 +77,24 @@ function App() {
   const [replyMeta, setReplyMeta] = useState('');
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<any[]>([]);
+  const [sessions, setSessions] = useState<any[]>([]);
+  const [halted, setHalted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [providers, setProviders] = useState<any[] | null>(null);
+  const [projName, setProjName] = useState('');
+  const [projFilePath, setProjFilePath] = useState('');
+  const [projFileBody, setProjFileBody] = useState('');
+  const [projDetail, setProjDetail] = useState<any>(null);
+  const [noteTitle, setNoteTitle] = useState('');
+  const [memText, setMemText] = useState('');
+  const [memKind, setMemKind] = useState('conversation');
+  const [memQuery, setMemQuery] = useState('');
+  const [memStats, setMemStats] = useState<any>(null);
+  const [pairingCode, setPairingCode] = useState<any>(null);
+  const [handoffCode, setHandoffCode] = useState<any>(null);
+  const [handoffInput, setHandoffInput] = useState('');
+  const [notes, setNotes] = useState<any>(null);
+  const [agents, setAgents] = useState<any>(null);
   const [speak, setSpeak] = useState(false);
   const [listening, setListening] = useState(false);
   const online = useOnline();
@@ -123,9 +139,12 @@ function App() {
   async function load() {
     try {
       if (tab === 'tasks') setItems(await api.tasks());
-      else if (tab === 'devices') setItems(await api.devices());
+      else if (tab === 'devices') { setItems(await api.devices()); setSessions((await api.sessions()).sessions); setHalted((await api.emergencyStatus()).execution_halted); setNotes(await api.notifications().catch(() => null)); }
       else if (tab === 'chat') setItems(await api.conversations());
       else if (tab === 'approvals') setApprovals((await api.approvals()).approvals);
+      else if (tab === 'projects') setItems(await api.projects());
+      else if (tab === 'memory') { setItems(await api.memories()); setMemStats(await api.outcomeStats().catch(() => null)); }
+      else if (tab === 'agents') { setAgents({ specialists: (await api.specialists()).specialists, dashboard: await api.sentinelDashboard().catch(() => null), mcp: await api.mcpTools().catch(() => null), card: await api.agentCard().catch(() => null), proactive: await api.proactiveChecks().catch(() => null) }); }
     } catch (e: any) {
       if (/invalid|expired|unauthor/i.test(e.message)) { clearTokens(); setAuthed(false); }
       setErr(e.message);
@@ -149,7 +168,14 @@ function App() {
     if (!content || busy) return;
     setBusy(true); setState('thinking'); setErr('');
     try {
-      const r = await api.chat(content, conversationId);
+      let streamed = '';
+      let r: any;
+      try {
+        r = await api.chatStream(content, conversationId, (t) => { streamed = t; setReply(t); });
+      } catch (streamErr) {
+        if (streamed) throw streamErr; // partial reply: never resend/splice
+        r = await api.chat(content, conversationId);
+      }
       if (r.id) setConversationId(r.id); // keep one conversation, not one per message
       setMsg(''); setState('success');
       const answer = r.assistant_message ?? 'Saved. No model provider is configured yet, so AEGIS could not generate a reply.';
@@ -238,12 +264,93 @@ function App() {
           <button className="ghost" onClick={async () => { try { await api.deny(a.approval_id); setApprovals(approvals.filter((x) => x.approval_id !== a.approval_id)); } catch (e: any) { setErr(e.message); } }}>Deny</button></article>)}
       </section>}
       {tab === 'chat' && <section><h2>Conversations</h2>{items.length === 0 && <p className="hint">No conversations yet.</p>}{items.map((i) => <article key={i.id} onClick={() => { setConversationId(i.id); setTab('home'); }}>{i.title || 'Conversation'} · {i.message_count} messages<br /><small>Tap to continue this conversation</small></article>)}</section>}
-      {tab === 'tasks' && <section><h2>Tasks</h2><button onClick={async () => { try { await api.createTask('New task', 'Created from AEGIS frontend'); load(); } catch (e: any) { setErr(e.message); } }}>Create task</button>{items.map((i) => <article key={i.id}>{i.title} — {i.status} · risk {i.risk_level}</article>)}</section>}
-      {tab === 'devices' && <section><h2>Devices</h2><button onClick={async () => { try { await api.registerDevice(); load(); } catch (e: any) { setErr(e.message); } }}>Register this device</button>{items.map((i) => <article key={i.id}>{i.device_name} — {i.device_status}</article>)}</section>}
+      {tab === 'tasks' && <section><h2>Tasks</h2><button onClick={async () => { try { await api.createTask('New task', 'Created from AEGIS frontend'); load(); } catch (e: any) { setErr(e.message); } }}>Create task</button>{items.map((i) => <article key={i.id}>{i.title} — {i.status} · risk {i.risk_level}{i.error ? ` · ${i.error}` : ''}<br /><button className="ghost" onClick={async () => { try { await api.runTask(i.id); load(); } catch (e: any) { setErr(e.message); } }}>Run / resume</button></article>)}</section>}
+      {tab === 'projects' && <section><h2>Engineering projects</h2>
+        <p className="hint">Register a project, upload text files into its confined sandbox, then run the Codebase X-Ray + Sentinel scan. Repo URLs are recorded only — nothing is cloned or fetched.</p>
+        <input value={projName} onChange={(e) => setProjName(e.target.value)} placeholder="Project name" />
+        <button disabled={!projName.trim()} onClick={async () => { try { await api.createProject(projName.trim(), ''); setProjName(''); load(); } catch (e: any) { setErr(e.message); } }}>Create project</button>
+        {items.length === 0 && <p className="hint">No projects yet.</p>}
+        {items.map((i) => <article key={i.id}><strong>{i.name}</strong>{i.scanned && i.summary ? ` — ${i.summary.file_count} files, ${i.summary.total_lines} lines, ${i.summary.endpoint_count} endpoints, ${i.summary.finding_count} findings` : ' — not scanned yet'}<br />
+          <button className="ghost" onClick={async () => { try { const r = await api.scanProject(i.id); setProjDetail({ project: r.project, profile: r.profile, findings: await api.projectFindings(i.id), notes: await api.projectNotes(i.id) }); load(); } catch (e: any) { setErr(e.message); } }}>Scan (X-Ray + Sentinel)</button>
+          <button className="ghost" onClick={async () => { try { setProjDetail({ project: i, profile: null, findings: await api.projectFindings(i.id), notes: await api.projectNotes(i.id) }); } catch (e: any) { setErr(e.message); } }}>View findings &amp; DNA</button>
+        </article>)}
+        {projDetail && <article><h3>{projDetail.project.name}</h3>
+          {projDetail.profile && <p className="hint">Languages: {Object.keys(projDetail.profile.languages).join(', ') || 'none'} · TODO/FIXME: {projDetail.profile.tech_debt.todo_fixme_count} · Circular deps: {projDetail.profile.circular_dependencies.length} · Unpinned deps: {projDetail.profile.dependency_intelligence.unpinned_count} (vulnerability status unknown — no SCA feed)</p>}
+          <h4>Sentinel findings ({projDetail.findings.length})</h4>
+          {projDetail.findings.length === 0 && <p className="hint">No findings from the last scan.</p>}
+          {projDetail.findings.slice(0, 20).map((f: any) => <p key={f.id} className="hint">[{f.severity}] {f.rule} — {f.file}:{f.line} ({f.status})</p>)}
+          <h4>Project DNA notes</h4>
+          {projDetail.notes.map((n: any) => <p key={n.id} className="hint">[{n.kind}] {n.title}</p>)}
+          <input value={noteTitle} onChange={(e) => setNoteTitle(e.target.value)} placeholder="Add a DNA note (convention / decision / known issue)" />
+          <button className="ghost" disabled={!noteTitle.trim()} onClick={async () => { try { await api.addProjectNote(projDetail.project.id, 'note', noteTitle.trim()); setNoteTitle(''); setProjDetail({ ...projDetail, notes: await api.projectNotes(projDetail.project.id) }); } catch (e: any) { setErr(e.message); } }}>Add note</button>
+          <h4>Upload a file to this project</h4>
+          <input value={projFilePath} onChange={(e) => setProjFilePath(e.target.value)} placeholder="path e.g. src/main.py" />
+          <textarea value={projFileBody} onChange={(e) => setProjFileBody(e.target.value)} placeholder="File content (text)" rows={4} />
+          <button className="ghost" disabled={!projFilePath.trim()} onClick={async () => { try { await api.uploadProjectFile(projDetail.project.id, projFilePath.trim(), projFileBody); setProjFilePath(''); setProjFileBody(''); } catch (e: any) { setErr(e.message); } }}>Upload file</button>
+        </article>}
+      </section>}
+      {tab === 'memory' && <section><h2>Memory</h2>
+        <p className="hint">Long-term memory, stored server-side so it syncs between this PWA and your phone. Search is lexical (BM25) with provenance — no embeddings yet. Secret-looking content is rejected.</p>
+        <input value={memQuery} onChange={(e) => setMemQuery(e.target.value)} placeholder="Search memories…" />
+        <button className="ghost" onClick={async () => { try { setItems((await api.searchMemories(memQuery)).results); } catch (e: any) { setErr(e.message); } }}>Search</button>
+        <button className="ghost" onClick={load}>Show all</button>
+        <textarea value={memText} onChange={(e) => setMemText(e.target.value)} placeholder="Remember this…" rows={3} />
+        <select value={memKind} onChange={(e) => setMemKind(e.target.value)}>
+          {['conversation', 'project', 'procedural', 'preference', 'decision', 'outcome'].map((k) => <option key={k} value={k}>{k}</option>)}
+        </select>
+        <button disabled={!memText.trim()} onClick={async () => { try { await api.createMemory(memText.trim(), memKind); setMemText(''); load(); } catch (e: any) { setErr(e.message); } }}>Save memory</button>
+        {items.length === 0 && <p className="hint">No memories yet.</p>}
+        {items.map((i) => <article key={i.id}><strong>[{i.kind}]</strong> {i.title || ''}<br />{i.content}<br />
+          <small>{i.provenance?.source} · {i.provenance?.created_by} · confidence {i.confidence} · v{i.version}{typeof i.score === 'number' && i.score > 0 ? ` · score ${i.score.toFixed(2)}` : ''}</small><br />
+          <button className="ghost" onClick={async () => { try { await api.deleteMemory(i.id); load(); } catch (e: any) { setErr(e.message); } }}>Delete</button></article>)}
+        {memStats && <p className="hint">Verified outcomes recorded: {memStats.total_records}{memStats.success_rate !== null ? ` · success rate ${(memStats.success_rate * 100).toFixed(0)}%` : ' · no verified outcomes yet'}</p>}
+      </section>}
+      {tab === 'agents' && <section><h2>Agents &amp; Sentinel</h2>
+        <p className="hint">Specialist assignment is deterministic rule-based orchestration; every tool call still goes through policy/approval. MCP calls are policy-routed; A2A federation is partial (card + approval-gated inbox, no external execution). Wake word is not implemented — voice is manual, and approvals are never granted by voice.</p>
+        {!agents && <p className="hint">Loading specialists…</p>}
+        {agents && agents.specialists.map((a: any) => <article key={a.key}><strong>{a.title}</strong> — {a.enabled ? 'enabled' : 'disabled'} · budget {a.budget.max_steps} steps<br />
+          <small>{a.capabilities.join(', ')} · scope: {a.permission_scope.join(', ')}</small><br />
+          <button className="ghost" onClick={async () => { try { await api.setSpecialistEnabled(a.key, !a.enabled); load(); } catch (e: any) { setErr(e.message); } }}>{a.enabled ? 'Disable' : 'Enable'}</button></article>)}
+        {agents?.dashboard && <article><h3>Sentinel dashboard</h3><p className="hint">{agents.dashboard.findings_total} findings · open critical/high: {agents.dashboard.open_critical_high} · by kind: {JSON.stringify(agents.dashboard.by_kind)} · vulnerability status unknown (no SCA feed)</p></article>}
+        {agents?.mcp && <p className="hint">MCP tool manifest: {agents.mcp.tools.length} policy-routed tools. A2A: {agents.card?.federation_status}. Proactive checks run on demand only (no background daemon).</p>}
+        <button className="ghost" onClick={async () => { try { const r = await api.proactiveEvaluate(); setErr(''); alert(`Proactive checks evaluated: ${r.created_count} new notification(s), ${r.deduped_count} deduped.`); } catch (e: any) { setErr(e.message); } }}>Run proactive checks now</button>
+      </section>}
+      {tab === 'devices' && <section><h2>Devices &amp; sessions</h2>
+        <p className="hint">Web PWA + Galaxy A32 only — no Windows/desktop client. Pair the phone with a single-use code; commands are allowlisted (notify / status / sync / open-app request), never shell or accessibility automation.</p>
+        <button onClick={async () => { try { await api.registerDevice(); load(); } catch (e: any) { setErr(e.message); } }}>Register this device</button>
+        <button className="ghost" onClick={async () => { try { setPairingCode(await api.createPairingCode()); } catch (e: any) { setErr(e.message); } }}>Pair phone (new code)</button>
+        {pairingCode && <article><strong>Pairing code: {pairingCode.code}</strong><br /><small>Enter on the phone within 10 minutes — single use, shown once. Permissions: {pairingCode.permissions.join(', ')}</small></article>}
+        {items.length === 0 && <p className="hint">No devices registered yet.</p>}
+        {items.map((i) => <article key={i.id}><strong>{i.device_name}</strong> — {i.platform} · {i.device_status}{i.online ? ' · online' : ''} · trust {i.trust_level}{i.paired ? ' · paired' : ''}<br />
+          <small>Permissions: {(i.permissions || []).join(', ') || 'none'} · last seen {i.last_seen_at || 'never'}{i.battery_percent != null ? ` · battery ${i.battery_percent}%` : ''}</small><br />
+          {i.device_status !== 'revoked' && <>
+            <button className="ghost" onClick={async () => { try { await api.queueDeviceCommand(i.id, 'get_status'); setErr(''); } catch (e: any) { setErr(e.message); } }}>Request status</button>
+            <button className="ghost" onClick={async () => { try { await api.queueDeviceCommand(i.id, 'notify', { title: 'AEGIS', body: 'Hello from your command centre' }); setErr(''); } catch (e: any) { setErr(e.message); } }}>Send notification</button>
+            <button className="ghost" onClick={async () => { try { await api.revokeDevice(i.id); load(); } catch (e: any) { setErr(e.message); } }}>Revoke device</button>
+          </>}
+        </article>)}
+        <h3>Session handoff (web ↔ phone)</h3>
+        <button className="ghost" onClick={async () => { try { setHandoffCode(await api.createHandoff(conversationId)); } catch (e: any) { setErr(e.message); } }}>Hand off to phone</button>
+        {handoffCode && <article><strong>Handoff code:</strong> <code>{handoffCode.code}</code><br /><small>Single use, 10 minutes. Transfers the conversation reference only — never credentials.</small></article>}
+        <input value={handoffInput} onChange={(e) => setHandoffInput(e.target.value)} placeholder="Paste a handoff code from the other device" />
+        <button className="ghost" disabled={!handoffInput.trim()} onClick={async () => { try { const r = await api.redeemHandoff(handoffInput.trim()); if (r.conversation_id) { setConversationId(r.conversation_id); setTab('home'); } setHandoffInput(''); } catch (e: any) { setErr(e.message); } }}>Redeem handoff</button>
+        <h3>Notifications{notes ? ` (${notes.unread_count} unread)` : ''}</h3>
+        {notes && notes.notifications.length === 0 && <p className="hint">No notifications yet. Task completions and approval requests land here.</p>}
+        {notes && notes.notifications.map((n: any) => <article key={n.id}><strong>[{n.kind}]</strong> {n.title}{n.body ? <><br /><small>{n.body}</small></> : ''}{!n.read && <><br /><button className="ghost" onClick={async () => { try { await api.markNotificationRead(n.id); load(); } catch (e: any) { setErr(e.message); } }}>Mark read</button></>}</article>)}
+        {notes && notes.unread_count > 0 && <button className="ghost" onClick={async () => { try { await api.markAllNotificationsRead(); load(); } catch (e: any) { setErr(e.message); } }}>Mark all read</button>}
+        <h3>Signed-in sessions</h3>
+        {sessions.map((x) => <article key={x.session_id}>{x.device_label || 'Unknown device'} · {x.platform || ''}{x.current ? ' · this device' : ''}
+          {!x.current && <button className="ghost" onClick={async () => { try { await api.revokeSession(x.session_id); load(); } catch (e: any) { setErr(e.message); } }}>Sign out</button>}</article>)}
+        <h3>Emergency stop</h3>
+        <p className="hint">{halted ? 'Tool execution is HALTED for your account.' : 'Tool execution is active.'}</p>
+        {halted
+          ? <button onClick={async () => { try { await api.emergencyResume(); load(); } catch (e: any) { setErr(e.message); } }}>Resume execution</button>
+          : <button onClick={async () => { try { await api.emergencyStop(); load(); } catch (e: any) { setErr(e.message); } }}>Halt all tool execution</button>}
+      </section>}
       {err && <p className="err">{err}</p>}
       <InstallButton />
       <ApiSettings onError={setErr} />
-      <nav>{['home', 'chat', 'tasks', 'devices', 'approvals'].map((t) => <button key={t} className={tab === t ? 'active' : 'ghost'} onClick={() => setTab(t)}>{t}</button>)}</nav>
+      <nav>{['home', 'chat', 'tasks', 'projects', 'memory', 'agents', 'devices', 'approvals'].map((t) => <button key={t} className={tab === t ? 'active' : 'ghost'} onClick={() => setTab(t)}>{t}</button>)}</nav>
     </main>
   );
 }

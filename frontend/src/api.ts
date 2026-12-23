@@ -114,21 +114,105 @@ async function req<T>(path: string, opts: RequestInit = {}, retry = true): Promi
 }
 
 export const api = {
-  google: (id_token: string) => req<Token>('/api/v1/auth/google', { method: 'POST', body: JSON.stringify({ id_token }) }),
+  google: (id_token: string) => req<Token>('/api/v1/auth/google', { method: 'POST', body: JSON.stringify({ id_token, device_label: navigator.userAgent.slice(0, 60), platform: 'web' }) }),
+  sessions: () => req<any>('/api/v1/auth/sessions'),
+  revokeSession: (id: string) => req<void>(`/api/v1/auth/sessions/${id}`, { method: 'DELETE' }),
+  emergencyStop: () => req<any>('/api/v1/tools/emergency-stop', { method: 'POST' }),
+  emergencyResume: () => req<any>('/api/v1/tools/emergency-stop/resume', { method: 'POST' }),
+  emergencyStatus: () => req<any>('/api/v1/tools/emergency-stop'),
   revoke: () => req<void>('/api/v1/auth/revoke', { method: 'POST' }),
   chat: (content: string, conversationId?: string | null) =>
     req<any>('/api/v1/assistant/chat', { method: 'POST', body: JSON.stringify({ content, ...(conversationId ? { conversation_id: conversationId } : {}) }) }),
+  // Phase 2 streaming chat (SSE). onDelta fires per token chunk; resolves
+  // with the full reply. Throws on transport/provider error so the caller
+  // can fall back to non-streaming chat() only if nothing was received.
+  chatStream: async (content: string, conversationId: string | null | undefined,
+                     onDelta: (text: string) => void) => {
+    const body = JSON.stringify({ content, ...(conversationId ? { conversation_id: conversationId } : {}) });
+    let r = await raw('/api/v1/assistant/chat/stream', { method: 'POST', body }, sessionStorage.getItem('aegis_token'));
+    if (r.status === 401 && await refreshSession()) {
+      r = await raw('/api/v1/assistant/chat/stream', { method: 'POST', body }, sessionStorage.getItem('aegis_token'));
+    }
+    if (!r.ok || !r.body) throw new Error(friendlyError(r.status, await r.text().catch(() => '')));
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '', full = '', provider: string | null = null, model: string | null = null;
+    let convId: string | null = conversationId ?? null, stored = false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        const line = frame.split('\n').find((l) => l.startsWith('data:'));
+        if (!line) continue;
+        let ev: any;
+        try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
+        if (ev.type === 'delta') { full += ev.content ?? ''; provider = ev.provider ?? provider; model = ev.model ?? model; onDelta(full); }
+        else if (ev.type === 'done') { convId = ev.conversation_id ?? convId; provider = ev.provider ?? provider; model = ev.model ?? model; }
+        else if (ev.type === 'stored') { stored = true; convId = ev.conversation_id ?? convId; }
+        else if (ev.type === 'error') throw new Error(ev.detail || 'Model provider unavailable');
+      }
+    }
+    return { assistant_message: full || null, provider, model, id: convId, stored };
+  },
   conversations: () => req<any[]>('/api/v1/assistant/conversations'),
   providers: () => req<any[]>('/api/v1/assistant/providers'),
   tasks: () => req<any[]>('/api/v1/agent/tasks'),
-  createTask: (title: string, description: string) => req<any>('/api/v1/agent/tasks', { method: 'POST', body: JSON.stringify({ title, description, risk_level: 0 }) }),
+  createTask: (title: string, description: string) => req<any>('/api/v1/agent/tasks', { method: 'POST', body: JSON.stringify({ title, description, steps: [{ tool_name: 'get_system_status' }] }) }),
+  runTask: (id: string) => req<any>(`/api/v1/agent/tasks/${id}/run`, { method: 'POST' }),
   devices: () => req<any[]>('/api/v1/devices/'),
-  registerDevice: () => req<any>('/api/v1/devices/register', { method: 'POST', body: JSON.stringify({ device_name: navigator.userAgent.slice(0, 60), device_type: 'web', platform: 'web' }) }),
+  registerDevice: async () => {
+    // Stable per-install fingerprint: only its sha256 leaves the browser.
+    let installId = localStorage.getItem('aegis_install_id');
+    if (!installId) { installId = crypto.randomUUID(); localStorage.setItem('aegis_install_id', installId); }
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('aegis-device-fp:' + installId));
+    const fingerprint_hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    return req<any>('/api/v1/devices/register', { method: 'POST', body: JSON.stringify({ device_name: navigator.userAgent.slice(0, 60), device_type: 'web', platform: 'web', fingerprint_hash }) });
+  },
+  // Phase 6 device ecosystem: pairing, revoke, commands, handoff, inbox.
+  createPairingCode: () => req<any>('/api/v1/devices/pairing-codes', { method: 'POST', body: JSON.stringify({ platform: 'android', permissions: ['notify', 'status', 'sync'] }) }),
+  revokeDevice: (id: string) => req<any>(`/api/v1/devices/${id}/revoke`, { method: 'POST' }),
+  queueDeviceCommand: (id: string, command_type: string, payload: any = {}, confirmed = false) =>
+    req<any>(`/api/v1/devices/${id}/commands`, { method: 'POST', body: JSON.stringify({ command_type, payload, confirmed }) }),
+  deviceCommands: (id: string) => req<any[]>(`/api/v1/devices/${id}/commands`),
+  createHandoff: (conversationId?: string | null) => req<any>('/api/v1/devices/handoffs', { method: 'POST', body: JSON.stringify({ source_platform: 'web', target_platform: 'android', ...(conversationId ? { conversation_id: conversationId } : {}) }) }),
+  redeemHandoff: (code: string) => req<any>('/api/v1/devices/handoffs/redeem', { method: 'POST', body: JSON.stringify({ code }) }),
+  notifications: () => req<any>('/api/v1/notifications'),
+  markNotificationRead: (id: string) => req<any>(`/api/v1/notifications/${id}/read`, { method: 'POST' }),
+  markAllNotificationsRead: () => req<any>('/api/v1/notifications/read-all', { method: 'POST' }),
+  jobs: () => req<any[]>('/api/v1/devices/jobs'),
   tools: () => req<any>('/api/v1/tools'),
   executeTool: (tool: string, args: any = {}) => req<any>('/api/v1/tools/execute', { method: 'POST', body: JSON.stringify({ tool, arguments: args }) }),
   approvals: () => req<any>('/api/v1/tools/approvals'),
   approve: (id: string) => req<any>(`/api/v1/tools/approvals/${id}/approve`, { method: 'POST' }),
   deny: (id: string) => req<any>(`/api/v1/tools/approvals/${id}/deny`, { method: 'POST' }),
+  // Phase 4 engineering workspace
+  projects: () => req<any[]>('/api/v1/engineering/projects'),
+  createProject: (name: string, description: string) => req<any>('/api/v1/engineering/projects', { method: 'POST', body: JSON.stringify({ name, description }) }),
+  uploadProjectFile: (id: string, path: string, content: string) => req<any>(`/api/v1/engineering/projects/${id}/files`, { method: 'POST', body: JSON.stringify({ files: [{ path, content }] }) }),
+  scanProject: (id: string) => req<any>(`/api/v1/engineering/projects/${id}/scan`, { method: 'POST' }),
+  projectFindings: (id: string) => req<any[]>(`/api/v1/engineering/projects/${id}/findings`),
+  projectNotes: (id: string) => req<any[]>(`/api/v1/engineering/projects/${id}/notes`),
+  addProjectNote: (id: string, kind: string, title: string) => req<any>(`/api/v1/engineering/projects/${id}/notes`, { method: 'POST', body: JSON.stringify({ kind, title }) }),
+  // Phase 5 memory (lexical BM25 search; no embeddings claimed)
+  memories: () => req<any[]>('/api/v1/memory/memories'),
+  searchMemories: (q: string) => req<any>(`/api/v1/memory/memories/search?q=${encodeURIComponent(q)}`),
+  createMemory: (content: string, kind: string) => req<any>('/api/v1/memory/memories', { method: 'POST', body: JSON.stringify({ content, kind, source: 'pwa' }) }),
+  deleteMemory: (id: string) => req<void>(`/api/v1/memory/memories/${id}`, { method: 'DELETE' }),
+  exportMemories: () => req<any>('/api/v1/memory/memories/export'),
+  outcomeStats: () => req<any>('/api/v1/memory/outcomes/stats'),
   voiceStatus: () => req<any>('/api/v1/voice/status'),
+  voiceCommand: (transcript: string) => req<any>('/api/v1/voice/command', { method: 'POST', body: JSON.stringify({ transcript }) }),
+  // Phase 7 specialists / MCP / Sentinel / proactive (rule-based, policy-routed)
+  specialists: () => req<any>('/api/v1/agents'),
+  setSpecialistEnabled: (key: string, enabled: boolean) => req<any>(`/api/v1/agents/${key}`, { method: 'PATCH', body: JSON.stringify({ enabled }) }),
+  agentRuns: () => req<any>('/api/v1/agents/runs'),
+  mcpTools: () => req<any>('/api/v1/mcp/tools'),
+  agentCard: () => req<any>('/api/v1/a2a/agent-card'),
+  sentinelDashboard: () => req<any>('/api/v1/sentinel/dashboard'),
+  proactiveChecks: () => req<any>('/api/v1/proactive/checks'),
+  proactiveEvaluate: () => req<any>('/api/v1/proactive/evaluate', { method: 'POST' }),
   health: () => req<any>('/health'),
 };

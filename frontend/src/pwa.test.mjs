@@ -94,3 +94,24 @@ test('v0.4: voice input/TTS, conversation continuity, provider status', () => {
   assert.ok(api.includes('/api/v1/assistant/providers'));
   assert.ok(main.includes('No model provider configured'));
 });
+
+test('phase5: memory tab wired to memory API, honest lexical label', () => {
+  const main = read('./main.tsx'), api = read('./api.ts');
+  assert.ok(main.includes("'memory'") && main.includes('Save memory'));
+  assert.ok(main.includes('lexical (BM25)'));
+  assert.ok(api.includes('/api/v1/memory/memories'));
+  assert.ok(api.includes('/api/v1/memory/outcomes/stats'));
+});
+
+test('phase6: devices tab pairing/handoff/notifications wired, no shell', () => {
+  const main = read('./main.tsx'), api = read('./api.ts');
+  assert.ok(main.includes('Pair phone (new code)'));
+  assert.ok(main.includes('Session handoff (web ↔ phone)'));
+  assert.ok(main.includes('Revoke device'));
+  assert.ok(main.includes('no Windows/desktop client'));
+  assert.ok(api.includes('/api/v1/devices/pairing-codes'));
+  assert.ok(api.includes('/api/v1/devices/handoffs/redeem'));
+  assert.ok(api.includes('/api/v1/notifications'));
+  assert.ok(api.includes('fingerprint_hash')); // raw install id never sent
+  assert.ok(!api.includes('shell'));
+});
