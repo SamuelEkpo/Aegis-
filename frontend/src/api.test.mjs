@@ -1,3 +1,5 @@
 import test from 'node:test';import assert from 'node:assert';import fs from 'node:fs';const s=fs.readFileSync(new URL('./api.ts',import.meta.url),'utf8');test('real endpoints wired',()=>{for(const p of['/api/v1/auth/google','/api/v1/assistant/chat','/api/v1/agent/tasks','/api/v1/devices/'])assert.ok(s.includes(p))});
 
 test('single Google button, no password auth UI',()=>{const m=fs.readFileSync(new URL('./main.tsx',import.meta.url),'utf8');assert.ok(m.includes('Continue with Google')||m.includes('googleBtn'));assert.ok(!m.includes('Create account'));assert.ok(!m.includes('type="password"'))});
+
+test('phase7: agents/sentinel/mcp/proactive wired, honest labels',()=>{const m=fs.readFileSync(new URL('./main.tsx',import.meta.url),'utf8');for(const p of['/api/v1/agents','/api/v1/mcp/tools','/api/v1/a2a/agent-card','/api/v1/sentinel/dashboard','/api/v1/proactive/evaluate','/api/v1/voice/command'])assert.ok(s.includes(p),p);assert.ok(m.includes('Agents &amp; Sentinel'));assert.ok(m.includes('approvals are never granted by voice'));assert.ok(m.includes('no background daemon'))});

@@ -94,6 +94,7 @@ function App() {
   const [handoffCode, setHandoffCode] = useState<any>(null);
   const [handoffInput, setHandoffInput] = useState('');
   const [notes, setNotes] = useState<any>(null);
+  const [agents, setAgents] = useState<any>(null);
   const [speak, setSpeak] = useState(false);
   const [listening, setListening] = useState(false);
   const online = useOnline();
@@ -143,6 +144,7 @@ function App() {
       else if (tab === 'approvals') setApprovals((await api.approvals()).approvals);
       else if (tab === 'projects') setItems(await api.projects());
       else if (tab === 'memory') { setItems(await api.memories()); setMemStats(await api.outcomeStats().catch(() => null)); }
+      else if (tab === 'agents') { setAgents({ specialists: (await api.specialists()).specialists, dashboard: await api.sentinelDashboard().catch(() => null), mcp: await api.mcpTools().catch(() => null), card: await api.agentCard().catch(() => null), proactive: await api.proactiveChecks().catch(() => null) }); }
     } catch (e: any) {
       if (/invalid|expired|unauthor/i.test(e.message)) { clearTokens(); setAuthed(false); }
       setErr(e.message);
@@ -303,6 +305,16 @@ function App() {
           <button className="ghost" onClick={async () => { try { await api.deleteMemory(i.id); load(); } catch (e: any) { setErr(e.message); } }}>Delete</button></article>)}
         {memStats && <p className="hint">Verified outcomes recorded: {memStats.total_records}{memStats.success_rate !== null ? ` · success rate ${(memStats.success_rate * 100).toFixed(0)}%` : ' · no verified outcomes yet'}</p>}
       </section>}
+      {tab === 'agents' && <section><h2>Agents &amp; Sentinel</h2>
+        <p className="hint">Specialist assignment is deterministic rule-based orchestration; every tool call still goes through policy/approval. MCP calls are policy-routed; A2A federation is partial (card + approval-gated inbox, no external execution). Wake word is not implemented — voice is manual, and approvals are never granted by voice.</p>
+        {!agents && <p className="hint">Loading specialists…</p>}
+        {agents && agents.specialists.map((a: any) => <article key={a.key}><strong>{a.title}</strong> — {a.enabled ? 'enabled' : 'disabled'} · budget {a.budget.max_steps} steps<br />
+          <small>{a.capabilities.join(', ')} · scope: {a.permission_scope.join(', ')}</small><br />
+          <button className="ghost" onClick={async () => { try { await api.setSpecialistEnabled(a.key, !a.enabled); load(); } catch (e: any) { setErr(e.message); } }}>{a.enabled ? 'Disable' : 'Enable'}</button></article>)}
+        {agents?.dashboard && <article><h3>Sentinel dashboard</h3><p className="hint">{agents.dashboard.findings_total} findings · open critical/high: {agents.dashboard.open_critical_high} · by kind: {JSON.stringify(agents.dashboard.by_kind)} · vulnerability status unknown (no SCA feed)</p></article>}
+        {agents?.mcp && <p className="hint">MCP tool manifest: {agents.mcp.tools.length} policy-routed tools. A2A: {agents.card?.federation_status}. Proactive checks run on demand only (no background daemon).</p>}
+        <button className="ghost" onClick={async () => { try { const r = await api.proactiveEvaluate(); setErr(''); alert(`Proactive checks evaluated: ${r.created_count} new notification(s), ${r.deduped_count} deduped.`); } catch (e: any) { setErr(e.message); } }}>Run proactive checks now</button>
+      </section>}
       {tab === 'devices' && <section><h2>Devices &amp; sessions</h2>
         <p className="hint">Web PWA + Galaxy A32 only — no Windows/desktop client. Pair the phone with a single-use code; commands are allowlisted (notify / status / sync / open-app request), never shell or accessibility automation.</p>
         <button onClick={async () => { try { await api.registerDevice(); load(); } catch (e: any) { setErr(e.message); } }}>Register this device</button>
@@ -338,7 +350,7 @@ function App() {
       {err && <p className="err">{err}</p>}
       <InstallButton />
       <ApiSettings onError={setErr} />
-      <nav>{['home', 'chat', 'tasks', 'projects', 'memory', 'devices', 'approvals'].map((t) => <button key={t} className={tab === t ? 'active' : 'ghost'} onClick={() => setTab(t)}>{t}</button>)}</nav>
+      <nav>{['home', 'chat', 'tasks', 'projects', 'memory', 'agents', 'devices', 'approvals'].map((t) => <button key={t} className={tab === t ? 'active' : 'ghost'} onClick={() => setTab(t)}>{t}</button>)}</nav>
     </main>
   );
 }

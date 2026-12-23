@@ -18,7 +18,7 @@ from sqlalchemy import select
 from api.deps import CurrentUserDep, SessionDep
 from api.schemas import (FindingUpdate, ImpactRequest, ProjectCreate,
                          ProjectFilesUpload, ProjectNoteCreate,
-                         ProjectNoteUpdate)
+                         ProjectNoteUpdate, ScanRequest)
 from api.tools import _root
 from core.audit import record_audit
 from core.engineering import digital_twin, impact_analysis, scan_project
@@ -135,38 +135,81 @@ def upload_files(project_id: uuid.UUID, body: ProjectFilesUpload,
 
 @router.post("/projects/{project_id}/scan")
 def scan(project_id: uuid.UUID, session: SessionDep,
-         current_user: CurrentUserDep):
+         current_user: CurrentUserDep, body: ScanRequest | None = None):
     _check_halted(current_user)
     p = _get(session, current_user, project_id)
     base = _project_dir(current_user, p.id)
     base.mkdir(parents=True, exist_ok=True)
     prev_hashes = (p.profile or {}).get("file_hashes")
-    result = scan_project(base, prev_hashes)
+    scan_profile = body.profile if body else "full"
+    result = scan_project(base, prev_hashes, profile=scan_profile)
     p.profile = result["profile"]
     p.last_scanned_at = datetime.now(timezone.utc)
     session.add(p)
-    # Replace findings, preserving triage status by fingerprint.
+    # Phase 7 lifecycle merge (audit fix: Phase 6 deleted and recreated
+    # findings each scan, losing history/ids, and its line-based
+    # fingerprint lost triage when code moved). Rows are preserved:
+    # still-present findings keep status (fixed/verified ones reopen as
+    # regressions); findings absent from a profile that covers their
+    # kind are remediation-verified by this rescan, never deleted.
+    from core.phase7 import SCAN_PROFILES
+    covered = SCAN_PROFILES[scan_profile]
+    now = datetime.now(timezone.utc)
     old = session.execute(select(SentinelFinding).where(
         SentinelFinding.project_id == p.id)).scalars().all()
-    old_status = {f.fingerprint: f.status for f in old}
-    for f in old:
-        session.delete(f)
-    session.flush()
+    by_fp = {f.fingerprint: f for f in old}
+    by_key = {}
+    for f in old:  # legacy line-based fingerprints: match by identity
+        by_key.setdefault((f.kind, f.rule, f.file), []).append(f)
+    diff = {"new": [], "still_present": [], "reopened": [],
+            "verified_gone": []}
+    matched_ids = set()
     for f in result["findings"]:
-        session.add(SentinelFinding(
-            project_id=p.id, user_id=current_user.id, rule=f["rule"],
-            kind=f["kind"], severity=f["severity"], file=f["file"],
-            line=f["line"], message=f["message"],
-            confidence=f["confidence"],
-            status=old_status.get(f["fingerprint"], "open"),
-            fingerprint=f["fingerprint"]))
+        row = by_fp.get(f["fingerprint"])
+        if row is None or row.id in matched_ids:
+            cands = [c for c in by_key.get((f["kind"], f["rule"], f["file"]), [])
+                     if c.id not in matched_ids]
+            row = cands[0] if cands else None
+        if row is None:
+            row = SentinelFinding(
+                project_id=p.id, user_id=current_user.id, rule=f["rule"],
+                kind=f["kind"], severity=f["severity"], file=f["file"],
+                line=f["line"], message=f["message"],
+                confidence=f["confidence"], status="open",
+                fingerprint=f["fingerprint"], scan_profile=scan_profile,
+                first_seen_at=now, last_seen_at=now)
+            session.add(row); session.flush()
+            diff["new"].append(str(row.id))
+        else:
+            row.line, row.message = f["line"], f["message"]
+            row.fingerprint = f["fingerprint"]
+            row.scan_profile = scan_profile
+            row.last_seen_at = now
+            row.first_seen_at = row.first_seen_at or row.created_at
+            if row.status in ("fixed", "verified", "resolved"):
+                row.status = "open"; row.resolved_at = None
+                row.verified_at = None
+                diff["reopened"].append(str(row.id))
+            else:
+                diff["still_present"].append(str(row.id))
+            session.add(row)
+        matched_ids.add(row.id)
+    for row in old:
+        if row.id in matched_ids or row.kind not in covered:
+            continue
+        if row.status not in ("verified", "wontfix", "false_positive"):
+            row.status = "verified"; row.verified_at = now
+            row.resolved_at = row.resolved_at or now
+            session.add(row)
+            diff["verified_gone"].append(str(row.id))
     session.commit()
     record_audit(session, current_user.id, "engineering", "project_scanned",
                  "success", {"project_id": str(p.id),
                              "file_count": result["profile"]["file_count"],
                              "finding_count": len(result["findings"])})
     return {"project": _pub(p), "profile": result["profile"],
-            "finding_count": len(result["findings"])}
+            "finding_count": len(result["findings"]),
+            "scan_profile": scan_profile, "sentinel_diff": diff}
 
 
 @router.get("/projects/{project_id}/profile")
@@ -253,10 +296,16 @@ def delete_note(project_id: uuid.UUID, note_id: uuid.UUID,
 
 # --- Sentinel findings ---
 def _finding_pub(f: SentinelFinding) -> dict:
+    from core.phase7 import LEGACY_ALIAS
     return {"id": str(f.id), "rule": f.rule, "kind": f.kind,
             "severity": f.severity, "file": f.file, "line": f.line,
             "message": f.message, "confidence": f.confidence,
-            "status": f.status, "created_at": f.created_at}
+            "status": f.status,
+            "lifecycle_status": LEGACY_ALIAS.get(f.status, f.status),
+            "scan_profile": f.scan_profile, "triage_note": f.triage_note,
+            "first_seen_at": f.first_seen_at, "last_seen_at": f.last_seen_at,
+            "resolved_at": f.resolved_at, "verified_at": f.verified_at,
+            "created_at": f.created_at}
 
 
 @router.get("/projects/{project_id}/findings")
@@ -281,6 +330,19 @@ def update_finding(project_id: uuid.UUID, finding_id: uuid.UUID,
         SentinelFinding.user_id == current_user.id)).scalar_one_or_none()
     if f is None:
         raise HTTPException(404, "Finding not found")
+    from core.phase7 import TRANSITIONS
+    if body.status != f.status and body.status not in TRANSITIONS.get(f.status, set()):
+        raise HTTPException(409, f"Invalid lifecycle transition "
+                                 f"{f.status} -> {body.status}")
     f.status = body.status
+    if body.triage_note is not None:
+        f.triage_note = body.triage_note
+    now = datetime.now(timezone.utc)
+    if body.status in ("fixed", "resolved"):
+        f.resolved_at = now
+    if body.status == "verified":
+        f.verified_at = now
+    if body.status == "open":
+        f.resolved_at = None; f.verified_at = None
     session.add(f); session.commit(); session.refresh(f)
     return _finding_pub(f)

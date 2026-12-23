@@ -3,7 +3,7 @@
 **Autonomous Executive & General Intelligence System**
 **Direction (2.0): AI Engineering Operating System — phone/web first. No Windows client.**
 
-Status: **v0.4.0 PWA live on `main`; AEGIS 2.0 Phases 0–6 on branch `aegis-v2` (not deployed).**
+Status: **v0.4.0 PWA live on `main`; AEGIS 2.0 Phases 0–7 on branch `aegis-v2` (not deployed).**
 This README supersedes the Milestone 0 text that claimed "no application code yet" — that was false at main `95f9d15`.
 
 ## What exists today (verified in repo, 23 Dec 2026)
@@ -34,6 +34,23 @@ This README supersedes the Milestone 0 text that claimed "no application code ye
   jobs claimed by credential, results device-reported)
   (`docs/v2/20_PHASE6_DEVICE_ECOSYSTEM.md`). No push notifications, no background daemon,
   Android pairing code statically reviewed only — APK/A32 proof still pending.
+- Specialists/MCP/A2A/Sentinel-full/Simulation on `aegis-v2` (Phase 7, not
+  deployed): 10 specialist agents with code-defined permission scopes
+  (subsets of the allowlist), deterministic assignment + bounded
+  delegation chains with conflict detection, verifier≠executor, agent-run
+  budget records; MCP-compatible manifest/call surface routed through
+  policy/approval (client approval flags ignored) plus an SSRF-guarded
+  external-server registry (metadata only, explicit health check); A2A
+  agent card + approval-gated delegation inbox (partial — no federation
+  or external execution); Sentinel scan profiles, lifecycle
+  open/triaged/fixed/verified/wontfix with remediation-verification
+  rescan diff, SCA-lite pin analysis (vulnerability status unknown, no
+  CVE feed), container/IaC checks, STRIDE threat-model checklist,
+  dashboard API; Simulation Lab on a disposable snapshot copy (original
+  hash-asserted unchanged); deterministic voice commands (create
+  task/status; approval by voice refused, wake word not implemented);
+  on-demand proactive checks into the notification inbox (no daemon)
+  (`docs/v2/21_PHASE7_SPECIALISTS.md`).
 - React/Vite installable PWA (`frontend/`, v0.4.0): https://aegis-ebon-psi.vercel.app
   Google sign-in proven on Samuel's Galaxy A32 (23 Dec 2026); persistent session, conversation
   continuity, manual voice (SpeechRecognition/TTS). Refresh token is JS-readable in localStorage — known residual risk.
@@ -42,12 +59,14 @@ This README supersedes the Milestone 0 text that claimed "no application code ye
 - Backend: https://aegis-production-883ac6d3.up.railway.app (`/health` healthy, trial hosting).
 
 ## What does NOT exist yet (specified, not implemented)
-Multi-agent delegation, embedding/semantic memory retrieval (Phase 5 is lexical BM25 + graph;
-pgvector Planned), MCP integrations,
+Model-reasoned multi-agent delegation (Phase 7 assignment is deterministic rules),
+embedding/semantic memory retrieval (Phase 5 is lexical BM25 + graph;
+pgvector Planned), MCP stdio server / external MCP tool execution and A2A
+federation (Phase 7 is manifest/call + card/inbox only),
 GitHub clone/PR engineering pipeline (Phase 4 workspace scans uploaded snapshots only),
 httpOnly-cookie auth (opt-in code exists, off until same-site domain), always-on "Hey Aegis" wake word.
-Advanced modules beyond the Phase 4–6 basics are Planned only: Multi-Path Reasoning, Model
-Benchmarking, AI Engineering Team, Simulation Lab, Sentinel full, Digital Twin simulation,
+Advanced modules beyond the Phase 4–7 basics are Planned only: Multi-Path Reasoning, Model
+Benchmarking, Digital Twin simulation,
 Engineering Learning Intelligence use of the outcome ledger (`docs/v2/13_ADVANCED_MODULES.md`).
 
 ## Excluded

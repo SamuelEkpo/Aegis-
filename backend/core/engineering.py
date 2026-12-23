@@ -92,8 +92,12 @@ _TODO = re.compile(r"\b(TODO|FIXME|HACK|XXX)\b[:\s]*(.*)")
 _BRANCH = re.compile(r"\b(if|elif|for|while|case|catch|except|&&|\|\|)\b")
 
 
-def _finding(rule, severity, kind, path, line, message):
-    fp = hashlib.sha256(f"{kind}|{rule}|{path}|{line}".encode()).hexdigest()
+def _finding(rule, severity, kind, path, line, message, occurrence=0):
+    # Phase 7 audit fix: the fingerprint no longer includes the line
+    # number, so triage status survives code moving up/down a file.
+    # ``occurrence`` distinguishes repeated same-rule hits in one file.
+    fp = hashlib.sha256(
+        f"{kind}|{rule}|{path}|{occurrence}".encode()).hexdigest()
     return {"rule": rule, "severity": severity, "kind": kind, "file": path,
             "line": line, "message": message, "confidence": "likely",
             "fingerprint": fp}
@@ -251,7 +255,68 @@ def _cycles(graph):
     return cycles[:20]
 
 
-def scan_project(root: Path, previous_hashes: dict | None = None) -> dict:
+
+def _infra_findings(rel, text):
+    """Container/IaC config checks (Phase 7 Sentinel full). Static
+    pattern checks only; a hit is a risk to review, not proof of
+    exploitability."""
+    name = PurePosixPath(rel).name
+    out = []
+    lines = text.splitlines()
+    if name == "Dockerfile" or name.startswith("Dockerfile."):
+        users = [(i, ln.strip()) for i, ln in enumerate(lines, 1)
+                 if re.match(r"(?i)USER\s+", ln.strip())]
+        for i, ln in enumerate(lines, 1):
+            m = re.match(r"(?i)FROM\s+(\S+)", ln.strip())
+            if m:
+                image = m.group(1)
+                if "@sha256:" not in image and (
+                        ":" not in image.rsplit("/", 1)[-1]
+                        or image.rsplit(":", 1)[-1] == "latest"):
+                    out.append(_finding(
+                        "unpinned_base_image", "medium", "container", rel, i,
+                        "Base image is unpinned/latest; pin a version or digest"))
+            if re.search(r"(?i)(curl|wget)[^|]*\|\s*(sh|bash)\b", ln):
+                out.append(_finding(
+                    "curl_pipe_shell", "high", "container", rel, i,
+                    "Remote script piped to a shell at build time"))
+        if not users:
+            out.append(_finding(
+                "container_root_user", "high", "container", rel, 1,
+                "No USER instruction: container runs as root by default"))
+        elif re.match(r"(?i)USER\s+(root|0)(\s|:|$)", users[-1][1]):
+            out.append(_finding(
+                "container_root_user", "high", "container", rel, users[-1][0],
+                "Final USER is root; run as a non-root user"))
+    if re.match(r"(?i)(docker-)?compose.*\.ya?ml$", name):
+        for i, ln in enumerate(lines, 1):
+            if re.search(r"(?i)privileged\s*:\s*true", ln):
+                out.append(_finding(
+                    "compose_privileged", "high", "container", rel, i,
+                    "privileged: true grants broad host access"))
+            if re.search(r"(?i)network_mode\s*:\s*[\"']?host", ln):
+                out.append(_finding(
+                    "compose_host_network", "medium", "container", rel, i,
+                    "network_mode: host removes network isolation"))
+            if "docker.sock" in ln:
+                out.append(_finding(
+                    "compose_docker_sock", "high", "container", rel, i,
+                    "Docker socket mount is effectively host root access"))
+    if name.endswith(".tf"):
+        for i, ln in enumerate(lines, 1):
+            if "0.0.0.0/0" in ln:
+                out.append(_finding(
+                    "iac_open_ingress", "medium", "iac", rel, i,
+                    "0.0.0.0/0 in IaC: confirm this exposure is intended"))
+            if re.search(r"(?i)acl\s*=\s*[\"']public-read", ln):
+                out.append(_finding(
+                    "iac_public_acl", "high", "iac", rel, i,
+                    "Public-read ACL in IaC"))
+    return out
+
+
+def scan_project(root: Path, previous_hashes: dict | None = None,
+                 profile: str = "full") -> dict:
     """Run the full X-Ray + Sentinel scan. Returns {profile, findings}."""
     root = Path(root)
     files, truncated = _iter_files(root)
@@ -339,6 +404,31 @@ def scan_project(root: Path, previous_hashes: dict | None = None) -> dict:
                     if pattern.search(line):
                         findings.append(_finding(rule, severity, "sast", rel, i, msg))
 
+    # Phase 7: container/IaC + SCA-lite findings, then profile filter.
+    for rel, path, size in files:
+        text = _read(path, size)
+        if text is not None:
+            findings.extend(_infra_findings(rel, text))
+    for dep in deps:
+        if not dep["pinned"]:
+            findings.append(_finding(
+                "unpinned_dependency", "low", "sca", dep["source"], 1,
+                f"Dependency {dep['name']} ({dep['ecosystem']}) is unpinned "
+                f"({dep['spec']}); vulnerability status is unknown (no SCA "
+                "feed) - pin it and review, this is not a CVE finding"))
+    from core.phase7 import SCAN_PROFILES
+    kinds = SCAN_PROFILES.get(profile, SCAN_PROFILES["full"])
+    findings = [f for f in findings if f["kind"] in kinds]
+    # Stable occurrence index per (kind, rule, file) for fingerprints.
+    seen = {}
+    for f in findings:
+        key = (f["kind"], f["rule"], f["file"])
+        occ = seen.get(key, 0)
+        seen[key] = occ + 1
+        f["fingerprint"] = _finding(f["rule"], f["severity"], f["kind"],
+                                    f["file"], f["line"], f["message"],
+                                    occurrence=occ)["fingerprint"]
+
     # components: top-level directory (or "(root)") grouping
     components: dict[str, dict] = {}
     for item in inventory:
@@ -392,7 +482,10 @@ def scan_project(root: Path, previous_hashes: dict | None = None) -> dict:
             "unchanged_count": len(hashes) - len(changed) - len(added),
         },
         "sentinel_summary": {
+            "scan_profile": profile,
             "finding_count": len(findings),
+            "by_kind": {k: sum(1 for f in findings if f["kind"] == k)
+                        for k in ("secret", "sast", "container", "iac", "sca")},
             "by_severity": {s: sum(1 for f in findings if f["severity"] == s)
                             for s in ("critical", "high", "medium", "low")},
             "note": "Pattern matches labelled likely; a hit is not proof "

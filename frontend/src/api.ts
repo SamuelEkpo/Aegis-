@@ -204,5 +204,15 @@ export const api = {
   exportMemories: () => req<any>('/api/v1/memory/memories/export'),
   outcomeStats: () => req<any>('/api/v1/memory/outcomes/stats'),
   voiceStatus: () => req<any>('/api/v1/voice/status'),
+  voiceCommand: (transcript: string) => req<any>('/api/v1/voice/command', { method: 'POST', body: JSON.stringify({ transcript }) }),
+  // Phase 7 specialists / MCP / Sentinel / proactive (rule-based, policy-routed)
+  specialists: () => req<any>('/api/v1/agents'),
+  setSpecialistEnabled: (key: string, enabled: boolean) => req<any>(`/api/v1/agents/${key}`, { method: 'PATCH', body: JSON.stringify({ enabled }) }),
+  agentRuns: () => req<any>('/api/v1/agents/runs'),
+  mcpTools: () => req<any>('/api/v1/mcp/tools'),
+  agentCard: () => req<any>('/api/v1/a2a/agent-card'),
+  sentinelDashboard: () => req<any>('/api/v1/sentinel/dashboard'),
+  proactiveChecks: () => req<any>('/api/v1/proactive/checks'),
+  proactiveEvaluate: () => req<any>('/api/v1/proactive/evaluate', { method: 'POST' }),
   health: () => req<any>('/health'),
 };

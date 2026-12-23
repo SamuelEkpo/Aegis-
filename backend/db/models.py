@@ -398,7 +398,15 @@ class SentinelFinding(Base):
     message = Column(Text, nullable=False)
     confidence = Column(String(16), nullable=False, default="likely")
     status = Column(String(32), nullable=False, default="open")
+    # Phase 7 lifecycle: open|triaged|fixed|verified|wontfix
+    # (legacy acknowledged/resolved/false_positive remain readable aliases)
     fingerprint = Column(String(64), nullable=False, index=True)
+    scan_profile = Column(String(32), nullable=True)
+    triage_note = Column(Text, nullable=True)
+    first_seen_at = Column(DateTime(timezone=True), nullable=True)
+    last_seen_at = Column(DateTime(timezone=True), nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
     __table_args__ = (Index("ix_sentinel_findings_project_id", "project_id"),)
 
@@ -603,3 +611,125 @@ class ExecutionJob(Base):
         Index("ix_execution_jobs_user_status", "user_id", "status"),
         Index("ix_execution_jobs_device_status", "device_id", "status"),
     )
+
+
+class SpecialistConfig(Base):
+    """Owner customisation of a built-in specialist (Phase 7). The
+    definition (capabilities/scope) is code; only enable/budget/model
+    policy overrides are per-owner, and scope can never be widened here."""
+    __tablename__ = "specialist_configs"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    agent_key = Column(String(64), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    budget_steps = Column(Integer, nullable=True)  # override, capped in API
+    model_policy = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now(), nullable=False)
+    __table_args__ = (UniqueConstraint("user_id", "agent_key", name="uq_specialist_config_user_key"),
+                      Index("ix_specialist_configs_user_id", "user_id"))
+
+
+class AgentRun(Base):
+    """One specialist assignment/verification record (Phase 7) with real
+    budget consumption (assigned steps, measured elapsed). Assignment
+    runs do not execute tools; execution stays in the Phase 3 runtime."""
+    __tablename__ = "agent_runs"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    task_id = Column(UUID(as_uuid=True), ForeignKey("agent_tasks.id", ondelete="SET NULL"), nullable=True)
+    agent_key = Column(String(64), nullable=False)
+    role = Column(String(16), nullable=False, default="executor")  # executor|verifier
+    status = Column(String(24), nullable=False, default="assigned")
+    steps_used = Column(Integer, nullable=False, default=0)
+    budget_steps = Column(Integer, nullable=False, default=0)
+    elapsed_ms = Column(Integer, nullable=False, default=0)
+    summary = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (Index("ix_agent_runs_user_created", "user_id", "created_at"),)
+
+
+class DelegationRecord(Base):
+    """Sequential multi-agent handoff (Phase 7). Bounded chains only."""
+    __tablename__ = "delegation_records"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    task_id = Column(UUID(as_uuid=True), ForeignKey("agent_tasks.id", ondelete="SET NULL"), nullable=True)
+    chain_id = Column(UUID(as_uuid=True), nullable=False, index=True)
+    sequence = Column(Integer, nullable=False)
+    from_agent = Column(String(64), nullable=False)
+    to_agent = Column(String(64), nullable=False)
+    step_number = Column(Integer, nullable=True)
+    target = Column(String(512), nullable=True)
+    status = Column(String(24), nullable=False, default="handed_off")
+    conflict = Column(Boolean, nullable=False, default=False)
+    handoff = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (Index("ix_delegation_records_user_chain", "user_id", "chain_id"),)
+
+
+class McpServer(Base):
+    """External MCP server registry entry (Phase 7): metadata only.
+    No credential is stored; the URL is SSRF-validated on write and
+    again before any explicit health check."""
+    __tablename__ = "mcp_servers"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    name = Column(String(128), nullable=False)
+    url = Column(String(512), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    status = Column(String(24), nullable=False, default="unknown")  # unknown|reachable|unreachable|blocked
+    last_checked_at = Column(DateTime(timezone=True), nullable=True)
+    last_error = Column(String(255), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (UniqueConstraint("user_id", "url", name="uq_mcp_server_user_url"),
+                      Index("ix_mcp_servers_user_id", "user_id"))
+
+
+class A2aDelegationRequest(Base):
+    """Inbound A2A-style delegation request (Phase 7, partial): recorded
+    behind an explicit approval gate. Approval accepts the record; it
+    does not federate or execute anything externally."""
+    __tablename__ = "a2a_delegation_requests"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    from_agent = Column(String(128), nullable=False)
+    capability = Column(String(64), nullable=False)
+    summary = Column(Text, nullable=False)
+    status = Column(String(32), nullable=False, default="pending_approval")
+    # pending_approval|accepted_not_executed|denied
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    decided_at = Column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (Index("ix_a2a_requests_user_status", "user_id", "status"),)
+
+
+class SimulationRun(Base):
+    """Simulation Lab run (Phase 7) on a disposable snapshot copy.
+    The original project sandbox is never modified by a simulation."""
+    __tablename__ = "simulation_runs"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    project_id = Column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    kind = Column(String(32), nullable=False)  # dependency_change|config_experiment
+    status = Column(String(24), nullable=False, default="completed")
+    changes = Column(JSON, nullable=True)
+    result = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    __table_args__ = (Index("ix_simulation_runs_user_project", "user_id", "project_id"),)
+
+
+class ProactiveCheckConfig(Base):
+    """Owner config for an on-demand proactive check (Phase 7).
+    There is no background daemon; evaluation is explicit."""
+    __tablename__ = "proactive_check_configs"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    kind = Column(String(48), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    threshold_days = Column(Integer, nullable=False, default=7)
+    last_evaluated_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now(), nullable=False)
+    __table_args__ = (UniqueConstraint("user_id", "kind", name="uq_proactive_config_user_kind"),
+                      Index("ix_proactive_configs_user_id", "user_id"))

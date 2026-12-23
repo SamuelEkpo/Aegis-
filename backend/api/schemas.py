@@ -1,7 +1,8 @@
 # API schemas for AEGIS backend
 from typing import Optional, List, Literal
 from datetime import datetime, timezone
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (AliasChoices, BaseModel, Field, field_validator,
+                      model_validator)
 from pydantic.config import ConfigDict
 
 
@@ -131,7 +132,11 @@ class TaskStepPublic(BaseModel):
 
 class PlanStep(BaseModel):
     tool_name: str = Field(..., max_length=128)
-    arguments: dict = Field(default_factory=dict)
+    # Accept input_data as an alias: silently dropping it (Phase 6)
+    # lost step arguments for clients using the TaskStep field name.
+    arguments: dict = Field(default_factory=dict,
+                            validation_alias=AliasChoices("arguments",
+                                                          "input_data"))
     depends_on: List[int] = Field(default_factory=list)
     max_attempts: int = Field(2, ge=1, le=5)
 
@@ -261,7 +266,15 @@ class ProjectNoteUpdate(BaseModel):
     body: Optional[str] = Field(None, max_length=10000)
 
 class FindingUpdate(BaseModel):
-    status: Literal["open", "acknowledged", "resolved", "false_positive"]
+    # Phase 7 lifecycle + legacy aliases (acknowledged/resolved/false_positive)
+    status: Literal["open", "triaged", "fixed", "verified", "wontfix",
+                    "acknowledged", "resolved", "false_positive"]
+    triage_note: Optional[str] = Field(None, max_length=2000)
+
+
+class ScanRequest(BaseModel):
+    profile: Literal["full", "quick", "secrets", "code", "infra",
+                     "dependencies"] = "full"
 
 
 # --- Phase 5 memory / knowledge graph / outcome ledger ---

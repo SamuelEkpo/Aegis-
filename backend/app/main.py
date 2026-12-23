@@ -21,6 +21,8 @@ from api.voice import router as voice_router
 from api.engineering import router as engineering_router
 from api.memory import router as memory_router
 from api.notifications import router as notifications_router
+from api.phase7 import (a2a_router, agents_router, mcp_router,
+                        proactive_router, sentinel_router, simulation_router)
 
 # Initialize database
 init_db()
@@ -57,6 +59,12 @@ app.include_router(voice_router, prefix="/api/v1/voice", tags=["voice"])
 app.include_router(engineering_router, prefix="/api/v1/engineering", tags=["engineering"])
 app.include_router(memory_router, prefix="/api/v1/memory", tags=["memory"])
 app.include_router(notifications_router, prefix="/api/v1/notifications", tags=["notifications"])
+app.include_router(agents_router, prefix="/api/v1/agents", tags=["agents"])
+app.include_router(mcp_router, prefix="/api/v1/mcp", tags=["mcp"])
+app.include_router(a2a_router, prefix="/api/v1/a2a", tags=["a2a"])
+app.include_router(sentinel_router, prefix="/api/v1/sentinel", tags=["sentinel"])
+app.include_router(simulation_router, prefix="/api/v1/simulation", tags=["simulation"])
+app.include_router(proactive_router, prefix="/api/v1/proactive", tags=["proactive"])
 @app.middleware("http")
 async def security_headers(request, call_next):
     r=await call_next(request)
