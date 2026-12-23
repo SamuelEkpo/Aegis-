@@ -1,7 +1,7 @@
 # Core configuration for AEGIS backend
 import os
 from pathlib import Path
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,10 +31,10 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 14
 
     # Provider API keys (from environment only, never committed)
-    nvidia_nim_api_key: str = ""  # Set via env
+    nvidia_nim_api_key: str = Field(default="", validation_alias=AliasChoices("NVIDIA_NIM_API_KEY","NVIDIA_API_KEY","NIM_API_KEY","nvidia_nim_api_key"))
     nvidia_nim_model: str = "z-ai/glm-5.3-flash"
     nvidia_nim_base_url: str = "https://integrate.api.nvidia.com/v1"
-    gemini_api_key: str = ""  # Set via env
+    gemini_api_key: str = Field(default="", validation_alias=AliasChoices("GEMINI_API_KEY","GOOGLE_GEMINI_API_KEY","GOOGLE_API_KEY","gemini_api_key"))
     gemini_model: str = "gemini-2.5-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     default_model_provider: str = "nvidia_nim"
@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     trust_proxy_headers: bool = False
     google_client_id: str = ""  # GOOGLE_CLIENT_ID (web client ID; Android uses it as serverClientId)
     approval_ttl_minutes: int = 10
+
+    @field_validator("nvidia_nim_api_key", "gemini_api_key", mode="before")
+    @classmethod
+    def _strip_provider_keys(cls, v):
+        return v.strip().strip('"').strip("'") if isinstance(v, str) else v
 
     @field_validator("jwt_secret")
     @classmethod
